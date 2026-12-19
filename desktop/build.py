@@ -42,6 +42,11 @@ def build(target, dist=None, layout='onefile', app_version='1.0',app_revision=0,
                 missing.append(module)
         if missing:
             raise RuntimeError('用户端构建环境缺少依赖：' + ', '.join(missing) + '。请先安装 desktop/requirements-ocr.txt')
+        model_root = ROOT / 'desktop/vision/resources/models'
+        required_models = ('ch_PP-OCRv4_det_infer.onnx', 'ch_PP-OCRv4_rec_infer.onnx', 'ch_ppocr_mobile_v2.0_cls_infer.onnx')
+        missing_models = [name for name in required_models if not (model_root / name).is_file()]
+        if missing_models:
+            raise RuntimeError('用户端构建环境缺少 OCR 模型：' + ', '.join(missing_models) + '。请先运行 scripts/prepare_vision_models.py')
     directory = ROOT / "build/desktop"
     directory.mkdir(parents=True, exist_ok=True)
     icon = make_icon(directory)
