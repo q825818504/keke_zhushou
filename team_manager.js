@@ -2,7 +2,7 @@
 (() => {
   const key = "keke-guide-lineups-v1";
   const base = window.teamTemplateKnowledge || { teams: [], source_catalog: {} };
-  const knownIds = new Set(Object.values(window.characterKnowledge || {}).map(c => c.id));
+  const knownIds = new Set(Object.values(window.characterKnowledge || {}).map(c => c.id).filter(window.KekeTeamMechanics.isPlayable));
   let edits = {};
   let removed = [];
   const canonical = window.teamGuideOverrides && typeof window.teamGuideOverrides === "object" ? window.teamGuideOverrides : {};
@@ -17,13 +17,17 @@
     if (Array.isArray(saved.removed)) removed = [...new Set([...removed, ...saved.removed])];
   } catch {}
   const copy = value => JSON.parse(JSON.stringify(value));
-  function validate(team) {
+  function validate(team, engine) {
     if (!team || typeof team.id !== "string" || !/^[a-zA-Z0-9_-]{1,120}$/.test(team.id)) throw Error("阵容编号无效");
     const members = team.member_character_ids;
     if (!Array.isArray(members) || members.length !== 4 || new Set(members).size !== 4 || members.some(id => !knownIds.has(id))) throw Error("请选择四名不同的本地角色");
     if (!members.includes(team.source_core_character_id)) throw Error("主C必须在阵容中");
     if (typeof team.source_archetype !== "string" || !team.source_archetype.trim() || team.source_archetype.length > 80) throw Error("请填写 1–80 字的阵容名称");
     if (team.editorial?.notes != null && (typeof team.editorial.notes !== "string" || team.editorial.notes.length > 3000)) throw Error("攻略说明最多 3000 字");
+    if (team.editorial?.active !== false && typeof userTeamMechanics === "function") {
+      const assessment = (engine || userTeamMechanics(true)).analyze(team);
+      if (!assessment.valid) throw Error((team.source_archetype || team.id) + " · " + assessment.error + " 调整成员或先保存为停用。");
+    }
     return team;
   }
   function all() {
@@ -62,7 +66,8 @@
     },
     restoreMany(teams) {
       if (!Array.isArray(teams) || !teams.length) throw Error("没有可撤销的阵容");
-      const restored = teams.map(team => copy(validate(copy(team))));
+      const engine = typeof userTeamMechanics === "function" ? userTeamMechanics(true) : null;
+      const restored = teams.map(team => copy(validate(copy(team), engine)));
       const ids = new Set(restored.map(team => team.id));
       if (ids.size !== restored.length) throw Error("撤销列表包含重复阵容");
       const nextEdits = { ...edits };
@@ -76,7 +81,8 @@
     export() { return { schema_version: "1.0.0", source_catalog: copy(base.source_catalog || {}), teams: all() }; },
     import(data) {
       if (!data || !Array.isArray(data.teams) || data.teams.length > 2000) throw Error("请选择包含 teams 数组的阵容 JSON（最多 2000 条）");
-      const incoming = data.teams.map(t => copy(validate(t)));
+      const engine = typeof userTeamMechanics === "function" ? userTeamMechanics(true) : null;
+      const incoming = data.teams.map(t => copy(validate(t, engine)));
       if (new Set(incoming.map(t => t.id)).size !== incoming.length) throw Error("文件包含重复阵容编号");
       const next = { ...edits };
       incoming.forEach(t => { next[t.id] = t; });
@@ -154,6 +160,7 @@ function guideDuplicateComparisonsMarkup(records, draft) {
 function guidePrepareDraftForSave() {
   const form = $("#guideForm");
   guideDraft.source_archetype = form.elements.namedItem("title").value.trim();
+  if (guideDraft.source_core_character_id !== "nixia" && guideDraft.editorial) delete guideDraft.editorial.nixia_mode;
   guideDraft.editorial = {
     ...guideDraft.editorial,
     notes: form.elements.namedItem("notes").value,
@@ -194,18 +201,38 @@ function guideAvatar(id) {
 function renderGuideBoard() {
   const board = $("#guideBoard");
   if (!board || !guideDraft) return;
+  const complete = guideDraft.member_character_ids.every(Boolean);
+  const analysis = complete ? userTeamMechanics(true).analyze(guideDraft) : null;
+  const preview = $("#guideMechanics");
+  if (preview) {
+    const heading = guideDraft.editorial?.active === false ? "停用预览" : "配队检查";
+    preview.hidden = !complete;
+    preview.innerHTML = !analysis ? "" : '<h3>' + heading + '</h3>' + (analysis.valid
+      ? userTeamMechanicsMarkup(analysis) + '<small>环合强化需解锁对应被动。调整主环合、起手或打法后，请一并核对队名和攻略说明。</small>'
+      : '<p class="guide-mechanic-warning" role="status">' + escapeHtml(analysis.error) + ' 可先保存为停用阵容。</p>');
+    $("#guideNixiaMode").hidden = guideDraft.source_core_character_id !== "nixia";
+    const opener = $("#guideOpener select");
+    const chosen = guideDraft.editorial?.opener_id || "";
+    const eligible = analysis?.openerIds || [];
+    $("#guideOpener").hidden = !chosen && eligible.length < 2;
+    const auto = !chosen && analysis?.openerId ? "自动 · " + guideCharacter(analysis.openerId).name : "按技能和打法判断";
+    opener.innerHTML = '<option value="">' + escapeHtml(auto) + '</option>' + eligible.map(id =>
+      '<option value="' + escapeHtml(id) + '">' + escapeHtml(guideCharacter(id).name) + '</option>').join("")
+      + (chosen && !eligible.includes(chosen) ? '<option value="' + escapeHtml(String(chosen)) + '">原起手不适用，请重选</option>' : "");
+    opener.value = chosen;
+  }
   board.innerHTML = guideDraft.member_character_ids.map((id, index) => {
     const c = guideCharacter(id);
     const core = id && id === guideDraft.source_core_character_id;
     return '<article class="guide-slot' + (index === guideSlot ? " is-selected" : "") + '" data-guide-drop="' + index + '">' +
-      '<button type="button" class="guide-slot-pick" data-guide-slot="' + index + '" data-guide-drag="' + escapeHtml(id) + '" data-guide-from="' + index + '" aria-pressed="' + (index === guideSlot) + '" aria-label="第' + (index + 1) + '位，' + escapeHtml(c?.name || "空位") + '"><small>0' + (index + 1) + '</small><div class="guide-avatar">' + guideAvatar(id) + '</div><b>' + escapeHtml(c?.name || "拖入角色") + '</b><span>' + escapeHtml(c ? userTeamRoleLabel(c) + " · " + c.element : "或选中后点击角色") + '</span></button>' +
+      '<button type="button" class="guide-slot-pick" data-guide-slot="' + index + '" data-guide-drag="' + escapeHtml(id) + '" data-guide-from="' + index + '" aria-pressed="' + (index === guideSlot) + '" aria-label="第' + (index + 1) + '位，' + escapeHtml(c?.name || "空位") + '"><small>0' + (index + 1) + '</small><div class="guide-avatar">' + guideAvatar(id) + '</div><b>' + escapeHtml(c?.name || "拖入角色") + '</b><span>' + escapeHtml(c ? (analysis?.roles?.[id] || userTeamRoleLabel(c)) + " · " + c.element : "或选中后点击角色") + '</span></button>' +
       (c ? '<div class="guide-slot-tools"><button type="button" data-guide-core="' + index + '" aria-pressed="' + Boolean(core) + '">' + (core ? "✓ 主C" : "设为主C") + '</button><button type="button" data-guide-remove="' + index + '" aria-label="移除' + escapeHtml(c.name) + '">移除</button></div>' : "") + '</article>';
   }).join("");
   const count = guideDraft.member_character_ids.filter(Boolean).length;
   $("#guideDraftStatus").textContent = (guideDirty ? "未保存 · " : "草稿 · ") + count + " / 4 位";
 }
 function renderGuideRoster() {
-  $("#guideRoster").innerHTML = Object.entries(characterData).filter(([name]) => name.includes(guideRosterSearch)).map(([name, c]) =>
+  $("#guideRoster").innerHTML = Object.entries(characterData).filter(([name, c]) => window.KekeTeamMechanics.isPlayable(c.id) && name.includes(guideRosterSearch)).map(([name, c]) =>
     '<button type="button" class="guide-roster-character' + (guideDraft.member_character_ids.includes(c.id) ? " is-used" : "") + '" data-guide-drag="' + escapeHtml(c.id) + '" data-guide-add="' + escapeHtml(c.id) + '" aria-label="将' + escapeHtml(name) + '加入选中位置"><div class="guide-roster-avatar">' + guideAvatar(c.id) + '</div><span><b>' + escapeHtml(name) + '</b><small>' + escapeHtml(userTeamRoleLabel(c) + " · " + c.element) + '</small></span></button>'
   ).join("") || '<p class="guide-empty">没有匹配角色</p>';
 }
@@ -231,10 +258,12 @@ function updateGuideBulkControls() {
 function renderGuideManager() {
   const root = $("#guideManagerView");
   root.innerHTML = '<div class="guide-heading"><div><span class="user-section-kicker">阵容工作台</span><h1>攻略阵容</h1><p>把角色拖到队伍里，让你的攻略成为配队依据。</p></div><div class="guide-actions"><button type="button" class="ghost-button" data-guide-export>导出阵容</button><label class="ghost-button guide-import">导入 JSON<input id="guideImport" type="file" accept=".json,application/json"></label><button type="button" class="primary-button" data-guide-new>＋ 新建阵容</button></div></div>' +
-    '<div class="guide-workspace"><section class="guide-editor user-surface"><div class="guide-section-head"><h2>阵容编辑</h2><span id="guideDraftStatus" role="status"></span></div><p class="guide-help">拖入角色填充四个位置；拖动队内角色可交换位置。也可先点击位置，再点击角色。</p><div class="guide-board" id="guideBoard"></div><form id="guideForm"><label>阵容名称<input name="title" maxlength="80" required placeholder="例如：真红 · 盈蓄队" value="' + escapeHtml(guideDraft.source_archetype) + '"></label><label>攻略说明<textarea name="notes" maxlength="3000" rows="4" placeholder="适用场景、出场顺序、关键养成要求…">' + escapeHtml(guideDraft.editorial?.notes || "") + '</textarea></label><label class="guide-active-label"><input type="checkbox" name="active"' + (guideDraft.editorial?.active !== false ? " checked" : "") + '>启用后纳入用户端攻略阵容</label><div class="guide-save-bar"><small id="guideStorageStatus">保存后写入项目资料；可在顶栏同步 GitHub。</small><button class="primary-button" type="submit">保存阵容</button></div><p id="guideError" class="guide-error" role="alert"></p></form></section><aside class="guide-roster-panel user-surface"><div class="guide-section-head"><h2>角色库</h2><span>' + Object.keys(characterData).length + ' 位</span></div><input class="guide-search" id="guideRosterSearch" type="search" placeholder="搜索角色" value="' + escapeHtml(guideRosterSearch) + '" aria-label="搜索角色"><div class="guide-roster" id="guideRoster"></div></aside></div>' +
+    '<div class="guide-workspace"><section class="guide-editor user-surface"><div class="guide-section-head"><h2>阵容编辑</h2><span id="guideDraftStatus" role="status"></span></div><p class="guide-help">拖入角色填充四个位置；拖动队内角色可交换位置。也可先点击位置，再点击角色。</p><div class="guide-board" id="guideBoard"></div><form id="guideForm"><label>阵容名称<input name="title" maxlength="80" required placeholder="例如：真红 · 盈蓄队" value="' + escapeHtml(guideDraft.source_archetype) + '"></label><label class="guide-reaction">主打环合<select name="reactionId"><option value="">按队名、标签与技能判断</option>' + (window.esperCycleKnowledge?.cycles || []).map(r => '<option value="' + escapeHtml(r.id) + '">' + escapeHtml(r.name) + '</option>').join("") + '</select></label><label class="guide-reaction" id="guideNixiaMode" hidden>妮夏打法<select name="nixiaMode"><option value="">按阵容判断</option><option value="front">前台 · 将军</option><option value="relay">后台 · 心灵的破绽</option></select></label><label class="guide-reaction" id="guideOpener" hidden>主环合起手<select name="openerId"></select></label><div class="guide-mechanics" id="guideMechanics" hidden></div><label>攻略说明<textarea name="notes" maxlength="3000" rows="4" placeholder="适用场景、出场顺序、关键养成要求…">' + escapeHtml(guideDraft.editorial?.notes || "") + '</textarea></label><label class="guide-active-label"><input type="checkbox" name="active"' + (guideDraft.editorial?.active !== false ? " checked" : "") + '>启用后纳入用户端攻略阵容</label><div class="guide-save-bar"><small id="guideStorageStatus">保存后写入项目资料；可在顶栏同步 GitHub。</small><button class="primary-button" type="submit">保存阵容</button></div><p id="guideError" class="guide-error" role="alert"></p></form></section><aside class="guide-roster-panel user-surface"><div class="guide-section-head"><h2>角色库</h2><span>' + Object.values(characterData).filter(c => window.KekeTeamMechanics.isPlayable(c.id)).length + ' 位</span></div><input class="guide-search" id="guideRosterSearch" type="search" placeholder="搜索角色" value="' + escapeHtml(guideRosterSearch) + '" aria-label="搜索角色"><div class="guide-roster" id="guideRoster"></div></aside></div>' +
     '<section class="guide-library user-surface"><div class="guide-section-head"><div><h2>已有攻略阵容</h2><span id="guideListCount"></span></div><div class="guide-library-tools"><input class="guide-search" id="guideSearch" type="search" placeholder="搜索名称、角色或攻略" aria-label="搜索阵容" value="' + escapeHtml(guideSearch) + '"><select id="guideFilter" aria-label="筛选阵容状态"><option value="all">全部状态</option><option value="active">已启用</option><option value="inactive">已停用</option></select><button type="button" data-guide-undo' + (!guideUndo ? " hidden" : "") + '>撤销删除</button></div></div><div class="guide-bulk-tools"><div class="guide-bulk-selection"><span id="guideSelectedCount" role="status">已选 0 套</span><button type="button" class="ghost-button" data-guide-select-visible>全选当前结果</button><button type="button" class="ghost-button" data-guide-clear-selection>清空选择</button><small>切换搜索或筛选时，已选阵容会保留。</small></div><button type="button" class="guide-bulk-delete" data-guide-delete-selected disabled>删除所选</button></div><div class="guide-list" id="guideList"></div></section>' +
     '<dialog id="guideDuplicateDialog" class="guide-duplicate-dialog" aria-labelledby="guideDuplicateTitle" aria-describedby="guideDuplicateDescription"><div class="guide-duplicate-shell"><header class="guide-duplicate-header"><span class="user-section-kicker">保存前核对</span><h2 id="guideDuplicateTitle">已有重复阵容</h2><p id="guideDuplicateDescription"></p></header><div class="guide-duplicate-comparisons" id="guideDuplicateComparisons"></div><p id="guideDuplicateError" class="guide-error" role="alert"></p><footer class="guide-duplicate-actions"><button type="button" class="ghost-button" data-guide-duplicate-cancel>返回修改</button><button type="button" class="primary-button" data-guide-duplicate-save>仍要保存</button></footer></div></dialog>';
   $("#guideFilter").value = guideFilter;
+  $("#guideForm [name=reactionId]").value = guideDraft.editorial?.reaction_id || "";
+  $("#guideForm [name=nixiaMode]").value = guideDraft.editorial?.nixia_mode || "";
   const storageStatus = $("#guideStorageStatus");
   if (storageStatus && window.KekeAdminBridge && window.KekeAdminBridge.connected) storageStatus.textContent = "保存后直接写入项目资料；GitHub 同步在顶栏完成。";
   $("#guideDuplicateDialog").addEventListener("close", () => { guidePendingDuplicateDraft = null; });
@@ -243,7 +272,7 @@ function renderGuideManager() {
   renderGuideList();
 }
 function guidePlace(id, slot) {
-  if (!guideCharacter(id) || !Number.isInteger(slot) || slot < 0 || slot > 3) return;
+  if (!window.KekeTeamMechanics.isPlayable(id) || !guideCharacter(id) || !Number.isInteger(slot) || slot < 0 || slot > 3) return;
   const members = guideDraft.member_character_ids;
   const existing = members.indexOf(id);
   if (existing === slot) return;
@@ -263,6 +292,12 @@ function bindGuideManager() {
     if (event.target.id === "guideRosterSearch") { guideRosterSearch = event.target.value.trim(); renderGuideRoster(); return; }
     if (event.target.id === "guideSearch") { guideSearch = event.target.value.trim(); renderGuideList(); return; }
     if (event.target.name === "title") guideDraft.source_archetype = event.target.value;
+    if (["reactionId","nixiaMode","openerId"].includes(event.target.name)) {
+      const field = {reactionId:"reaction_id",nixiaMode:"nixia_mode",openerId:"opener_id"}[event.target.name];
+      guideDraft.editorial ||= {};
+      if (event.target.value) guideDraft.editorial[field] = event.target.value;
+      else delete guideDraft.editorial[field];
+    }
     if (event.target.name === "notes") { guideDraft.editorial ||= {}; guideDraft.editorial.notes = event.target.value; }
     if (event.target.name === "active") { guideDraft.editorial ||= {}; guideDraft.editorial.active = event.target.checked; }
     guideDirty = true;
@@ -305,6 +340,10 @@ function bindGuideManager() {
     event.preventDefault();
     try {
       guidePrepareDraftForSave();
+      if (guideDraft.editorial.active && guideDraft.member_character_ids.every(Boolean)) {
+        const analysis = userTeamMechanics(true).analyze(guideDraft);
+        if (!analysis.valid) throw Error(analysis.error + " 调整队友或取消启用后再保存。");
+      }
       const duplicates = guideFindCompositionDuplicates(guideDraft);
       if (duplicates.length) {
         guidePendingDuplicateDraft = JSON.parse(JSON.stringify(guideDraft));
@@ -382,7 +421,7 @@ function bindGuideManager() {
         localChange = true;
         const connected = window.KekeAdminBridge ? await window.KekeAdminBridge.ready : false;
         if (connected) await window.KekeAdminBridge.persistTeamOverrides();
-        if (record.id === guideDraft.id) { guideDraft.editorial.active = record.editorial.active; $("#guideForm [name=active]").checked = record.editorial.active; }
+        if (record.id === guideDraft.id) { guideDraft.editorial.active = record.editorial.active; $("#guideForm [name=active]").checked = record.editorial.active; renderGuideBoard(); }
         renderGuideList();
         notify(connected ? "攻略状态已写入项目" : "状态已保存在当前浏览器，尚未写入项目");
       }

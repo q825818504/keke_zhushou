@@ -50,7 +50,10 @@ while (queue.length) {
   selected.add(node);
   for (const name of identifiers(textOf(node))) if (declarations.has(name)) queue.push(name);
 }
-const output = ast.body.filter(node => selected.has(node)).map(textOf).join('\n\n')
+// The installed admin 1.1 serves this local module from its knowledge directory.
+// Bundle it into the trusted client code, never into downloadable JSON bindings.
+const teamMechanics = fs.readFileSync(path.join(root, 'data/knowledge/team_mechanics.js'), 'utf8');
+const output = teamMechanics + '\n' + ast.body.filter(node => selected.has(node)).map(textOf).join('\n\n')
   + '\nconst desktopInitialCharacter = Object.entries(characterData).find(([,data]) => data.id === "zhenhong")?.[0] || Object.keys(characterData)[0];\napplyCharacter(desktopInitialCharacter, { silent: true });\nbindUserExperience();\nshowUserExperience();\n';
 for (const forbidden of ['KekeAdminBridge', 'showRoleManagement', 'bindSave', 'persistCharacter', 'guideCanLeave', 'putDriveLayoutRecord', 'deleteDriveLayoutRecord']) {
   if (output.includes(forbidden)) throw Error('User build contains admin dependency: ' + forbidden);

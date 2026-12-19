@@ -1481,6 +1481,49 @@ body.user-mode .breadcrumb span::after { content: "可可助手"; font-size: 13p
 .guide-import input { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
 .guide-empty { color:#827b8d; padding:1rem; }
 .user-team-source-note p { white-space:pre-wrap; line-height:1.65; }
+/* Battle plan details are shared by the user route and guide editor. */
+.user-team-result .user-team-reason-grid {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, .75fr);
+}
+.user-team-reason-grid > div { min-width: 0; overflow-wrap: anywhere; }
+.user-team-reason-grid span { font-size: 12px; color: #686778; font-weight: 600; }
+.user-team-reason-grid b { font-size: 13px; line-height: 1.65; font-weight: 500; }
+.team-analysis-line {
+  display: grid; grid-template-columns: 5em minmax(0,1fr); align-items: baseline;
+  gap: .45rem; margin-top: .8rem; font-size: 13px; line-height: 1.65; color: #424254;
+}
+.team-analysis-line strong { color: #5148ad; font-size: 12px; }
+.team-analysis-line span { display: inline; overflow-wrap: anywhere; }
+.team-constraints strong { color: #93512a; }
+.user-team-guide { margin-top: .85rem; padding-top: .8rem; border-top: 1px solid #e5e4ed; }
+.user-team-guide summary { color: #544bac; font-size: 13px; font-weight: 600; cursor: pointer; }
+.user-team-guide .user-team-source-note { display: block; font-size: 13px; margin-top: .55rem; }
+.user-team-guide .user-team-source-note p { margin: 0; overflow-wrap: anywhere; }
+.user-team-result .user-team-candidate { padding: 12px; gap: 5px; }
+.user-team-result .user-team-candidate b { font-size: 13px; }
+.user-team-result .user-team-candidate small { font-size: 12px; color: #626173; white-space: normal; line-height: 1.5; }
+.user-team-result .user-team-member-copy small { white-space: normal; line-height: 1.35; font-size: 12px; }
+.guide-mechanics { padding: 0 0 .9rem; min-width: 0; }
+.guide-mechanics .user-team-reason-grid { grid-template-columns: 1fr; margin-top: 0; }
+.guide-mechanics .user-team-reason-grid > div { padding: .6rem .8rem; }
+.guide-mechanics .user-team-reason-grid b { margin-top: .15rem; }
+.guide-mechanics .team-analysis-line { font-size: 12px; }
+.guide-mechanics .guide-mechanic-warning { color: #965028; font-size: 13px; line-height: 1.6; }
+.guide-mechanics h3 { font-size: 14px; margin: 0 0 .65rem; }
+#guideForm .guide-reaction { display: grid; gap: .4rem; }
+#guideForm .guide-reaction select { width: 100%; min-width: 0; background: #f7f7fb; padding: .65rem; border: 1px solid #dedde6; border-radius: .7rem; color: inherit; font: inherit; }
+@media (max-width: 960px) {
+  .user-team-result .user-team-reason-grid { grid-template-columns: 1fr; }
+  .user-team-result .user-team-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 640px) {
+  .team-analysis-line { grid-template-columns: minmax(0,1fr); gap: .15rem; }
+  .user-team-result .user-team-candidates { grid-template-columns: minmax(0,1fr); }
+}
+
+
+#guideForm .guide-reaction[hidden], #guideMechanics[hidden] { display: none; }
+
 .guide-duplicate-dialog { width:min(960px,calc(100vw - 2rem)); max-width:none; max-height:min(88vh,920px); padding:0; overflow:auto; color:#24232c; background:rgba(255,255,255,.98); border:1px solid rgba(255,255,255,.8); border-radius:26px; box-shadow:0 28px 90px rgba(27,24,45,.24); }
 .guide-duplicate-dialog::backdrop { background:rgba(25,24,37,.34); backdrop-filter:blur(10px); }
 .guide-duplicate-shell { display:grid; gap:1.1rem; padding:clamp(1.1rem,3vw,1.8rem); }
