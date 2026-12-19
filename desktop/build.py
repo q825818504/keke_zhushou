@@ -96,12 +96,18 @@ def build(target, dist=None, layout='onefile', app_version='1.0',app_revision=0,
         from PyInstaller.archive.readers import CArchiveReader
         archive = CArchiveReader(str(exe))
         identity_path = ROOT / "desktop/native/component-identity.json"
-        identity_entry = next((entry for entry in archive.toc
-                               if entry.replace("\\", "/") == "native/component-identity.json"), None)
-        if identity_entry is None:
-            raise RuntimeError("Native component identity is missing from the user EXE")
         try:
-            embedded_identity = json.loads(archive.extract(identity_entry).decode("utf-8"))
+            if layout == "directory":
+                identity_file = exe.parent / "_internal/native/component-identity.json"
+                if not identity_file.is_file():
+                    raise RuntimeError("Native component identity is missing from the user bundle")
+                embedded_identity = json.loads(identity_file.read_text(encoding="utf-8"))
+            else:
+                identity_entry = next((entry for entry in archive.toc
+                                       if entry.replace("\\", "/") == "native/component-identity.json"), None)
+                if identity_entry is None:
+                    raise RuntimeError("Native component identity is missing from the user EXE")
+                embedded_identity = json.loads(archive.extract(identity_entry).decode("utf-8"))
             source_identity = json.loads(identity_path.read_text(encoding="utf-8"))
         except (UnicodeError, OSError, ValueError) as error:
             raise RuntimeError("Native component identity cannot be read from the user EXE") from error
