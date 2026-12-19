@@ -141,16 +141,6 @@
           2997,
           3099,
           3200,
-          3302,
-          3404,
-          3505,
-          3607,
-          3708,
-          3810,
-          3912,
-          4013,
-          4115,
-          4216,
           4318,
           4420,
           4521,
@@ -161,16 +151,6 @@
           5029,
           5131,
           5232,
-          5334,
-          5436,
-          5537,
-          5639,
-          5740,
-          5842,
-          5944,
-          6045,
-          6147,
-          6248,
           6350,
           6452,
           6553,
@@ -181,16 +161,6 @@
           7061,
           7163,
           7264,
-          7366,
-          7468,
-          7569,
-          7671,
-          7772,
-          7874,
-          7976,
-          8077,
-          8179,
-          8280,
           8382,
           8484,
           8585,
@@ -200,7 +170,37 @@
           8992,
           9093,
           9195,
-          9296
+          9296,
+          10414,
+          10516,
+          10617,
+          10719,
+          10820,
+          10922,
+          11024,
+          11125,
+          11227,
+          11328,
+          12446,
+          12548,
+          12649,
+          12751,
+          12852,
+          12954,
+          13056,
+          13157,
+          13259,
+          13360,
+          14478,
+          14580,
+          14681,
+          14783,
+          14884,
+          14986,
+          15088,
+          15189,
+          15291,
+          15392
         ],
         "icon": "/Game/UI/UI_Icon/Attribute/icon_attri_shengming"
       },
@@ -228,36 +228,16 @@
           154,
           158,
           162,
-          166,
-          170,
-          174,
-          178,
-          183,
-          187,
-          191,
-          195,
-          199,
-          203,
           208,
           212,
           216,
           220,
-          224,
-          228,
-          232,
+          225,
+          229,
+          233,
           237,
           241,
           245,
-          249,
-          253,
-          257,
-          261,
-          266,
-          270,
-          274,
-          278,
-          282,
-          286,
           291,
           295,
           299,
@@ -268,26 +248,46 @@
           320,
           324,
           328,
-          332,
-          336,
-          340,
-          344,
-          349,
-          353,
-          357,
-          361,
-          365,
-          369,
           374,
           378,
           382,
           386,
-          390,
-          394,
-          398,
+          391,
+          395,
+          399,
           403,
           407,
-          411
+          411,
+          457,
+          461,
+          465,
+          469,
+          473,
+          477,
+          481,
+          486,
+          490,
+          494,
+          540,
+          544,
+          548,
+          552,
+          557,
+          561,
+          565,
+          569,
+          573,
+          577,
+          623,
+          627,
+          631,
+          635,
+          639,
+          643,
+          647,
+          652,
+          656,
+          660
         ],
         "icon": "/Game/UI/UI_Icon/Attribute/icon_attri_gongji"
       },
@@ -315,16 +315,6 @@
           177,
           183,
           189,
-          195,
-          201,
-          207,
-          213,
-          219,
-          225,
-          231,
-          237,
-          243,
-          249,
           255,
           261,
           267,
@@ -335,16 +325,6 @@
           297,
           303,
           309,
-          315,
-          321,
-          327,
-          333,
-          339,
-          345,
-          351,
-          357,
-          363,
-          369,
           375,
           381,
           387,
@@ -355,16 +335,6 @@
           417,
           423,
           429,
-          435,
-          441,
-          447,
-          453,
-          459,
-          465,
-          471,
-          477,
-          483,
-          489,
           495,
           501,
           507,
@@ -374,7 +344,37 @@
           531,
           537,
           543,
-          549
+          549,
+          615,
+          621,
+          627,
+          633,
+          639,
+          645,
+          651,
+          657,
+          663,
+          669,
+          735,
+          741,
+          747,
+          753,
+          759,
+          765,
+          771,
+          777,
+          783,
+          789,
+          855,
+          861,
+          867,
+          873,
+          879,
+          885,
+          891,
+          897,
+          903,
+          909
         ],
         "icon": "/Game/UI/UI_Icon/Attribute/icon_attri_fangyu"
       },
@@ -552,7 +552,8 @@
         ],
         "icon": "/Game/UI/UI_Icon/Attribute/icon_attri_baojishanghai"
       }
-    ]
+    ],
+    "includes_ascension": true
   },
   "skills": [
     {
@@ -2019,7 +2020,7 @@
     },
     {
       "name": "再会，我的新知",
-      "description": "曳尔沐在编队内且存活时，全队角色造成的伤害无视目标12%全属性抗性。\n「变轨技能：对你说再见」的最后一段命中目标时，若本次技能消耗了「错视幻觉」，则额外造成1次光属性异能伤害，当前「变轨技能：沉入电子梦」技能等级下的倍率为{0}%*「错视幻觉」消耗层数。\n错视幻觉：哪怕希望只是重叠的错觉……\n信号强度从「弱信号」增强至「中等信号」后，获得增益效果「错视幻觉」，持续一定时间。\n释放「变轨技能：对你说再见」时，消耗所有「错视幻觉」，并依据消耗层数提高本次技能的伤害倍率。",
+      "description": "曳尔沐在编队内且存活时，全队角色造成的伤害无视目标12%全属性抗性。\n「变轨技能：对你说再见」的最后一段命中目标时，若本次技能消耗了「错视幻觉」，则额外造成1次光属性异能伤害，当前「变轨技能：沉入电子梦」技能等级下的倍率为168%～423%*「错视幻觉」消耗层数。\n错视幻觉：哪怕希望只是重叠的错觉……\n信号强度从「弱信号」增强至「中等信号」后，获得增益效果「错视幻觉」，持续一定时间。\n释放「变轨技能：对你说再见」时，消耗所有「错视幻觉」，并依据消耗层数提高本次技能的伤害倍率。\nLv.1–13 倍率：168% → 181% → 196% → 211% → 228% → 246% → 266% → 287% → 311% → 335% → 362% → 391% → 423%",
       "asset": "data/resources/characters/yiermu/awaken/UI_UI_player_YH_UI_juexingICON_1009_2.webp",
       "level": 6
     }
@@ -2976,56 +2977,48 @@
     ],
     "material_catalog": {
       "CityAbility_UpMaterial": {
-        "name": "Dreamless Seed",
+        "name": "无梦果核",
         "icon": "/Game/UI/UI_Icon/Item/CityAbility_UpMaterial"
       },
       "OrdinaryMonMaterial_02_lv1": {
-        "name": "Fading Silhouette",
+        "name": "褪色掠影",
         "icon": "/Game/UI/UI_Icon/Item/material_tuiselveying"
       },
       "OrdinaryMonMaterial_02_lv2": {
-        "name": "Blurred Silhouette",
+        "name": "失焦掠影",
         "icon": "/Game/UI/UI_Icon/Item/material_shijiaolveying"
       },
       "OrdinaryMonMaterial_02_lv3": {
-        "name": "Chaos Silhouette",
+        "name": "晦暗掠影",
         "icon": "/Game/UI/UI_Icon/Item/material_huianlveying"
       },
       "SkillUpMaterial_01_lv1": {
-        "name": "Nestling's Longing",
+        "name": "雏鸟的希冀",
         "icon": "/Game/UI/UI_Icon/Item/characterskill_01_lv1_256x256_"
       },
       "SkillUpMaterial_01_lv2": {
-        "name": "Dove's Flutter",
+        "name": "白鸽的振翅",
         "icon": "/Game/UI/UI_Icon/Item/characterskill_01_lv2_256x256_"
       },
       "SkillUpMaterial_01_lv3": {
-        "name": "The Olive Branch",
+        "name": "「橄榄枝」",
         "icon": "/Game/UI/UI_Icon/Item/characterskill_01_lv3_256x256_"
       },
       "Worldboss_material_07": {
-        "name": "Tear of the Sea",
+        "name": "海之泪",
         "icon": "/Game/UI/UI_Icon/Item/Worldboss_material_07"
       },
-      "Fons": {
-        "name": "Fons",
+      "fons": {
+        "name": "方斯",
         "icon": "/Game/UI/UI_Icon/Item/Icon_Fonizie"
       },
-      "Gold": {
-        "name": "Beetle Coin",
+      "gold": {
+        "name": "甲硬币",
         "icon": "/Game/UI/UI_Icon/Item/item_Coin_Beetle"
       },
       "weeklycloneboss_a04_01": {
         "name": "空心花籽",
         "icon": "/Game/UI/UI_Icon/Item/weeklycloneboss_a04_01"
-      },
-      "gold": {
-        "name": "gold",
-        "icon": ""
-      },
-      "fons": {
-        "name": "fons",
-        "icon": ""
       }
     }
   },
@@ -3083,6 +3076,72 @@
       "source_url": "https://api.everness.info/data/assets/UI/player/YH_UI_juexingICON/1009_2.webp",
       "local_path": "data/resources/characters/yiermu/awaken/UI_UI_player_YH_UI_juexingICON_1009_2.webp",
       "sha256": "d680f4b122c9c4b0f0f7261fcf525320633ef7882bcf155ac388fb4fc0e2c6fd"
+    },
+    {
+      "type": "material",
+      "source_url": "https://api.everness.info/data/assets/UI_Icon/Item/CityAbility_UpMaterial.webp",
+      "local_path": "data/resources/characters/yiermu/items/CityAbility_UpMaterial.webp",
+      "sha256": "5d5633000c5bf14d832852f028ecac7c054351025206d52f120fb5250c8ec56f"
+    },
+    {
+      "type": "material",
+      "source_url": "https://api.everness.info/data/assets/UI_Icon/Item/material_tuiselveying.webp",
+      "local_path": "data/resources/characters/yiermu/items/material_tuiselveying.webp",
+      "sha256": "b096a19451f009ba77ed9e91d6a90d9aa84dccddd364d2b6d2cf6501f978acda"
+    },
+    {
+      "type": "material",
+      "source_url": "https://api.everness.info/data/assets/UI_Icon/Item/material_shijiaolveying.webp",
+      "local_path": "data/resources/characters/yiermu/items/material_shijiaolveying.webp",
+      "sha256": "309a9d5ae857b61f9b13f16b01c0300052a438ace0a605a9122eefb3222062d0"
+    },
+    {
+      "type": "material",
+      "source_url": "https://api.everness.info/data/assets/UI_Icon/Item/material_huianlveying.webp",
+      "local_path": "data/resources/characters/yiermu/items/material_huianlveying.webp",
+      "sha256": "0522f25d4e08536ab9a7e36565c4cd926a358649aed63ad6a245d0bb1e0c27ac"
+    },
+    {
+      "type": "material",
+      "source_url": "https://api.everness.info/data/assets/UI_Icon/Item/characterskill_01_lv1_256x256_.webp",
+      "local_path": "data/resources/characters/yiermu/items/characterskill_01_lv1_256x256_.webp",
+      "sha256": "9aadedef32508e47d9b3b2580b307001bcae528f67ba0ee6174293abe8508232"
+    },
+    {
+      "type": "material",
+      "source_url": "https://api.everness.info/data/assets/UI_Icon/Item/characterskill_01_lv2_256x256_.webp",
+      "local_path": "data/resources/characters/yiermu/items/characterskill_01_lv2_256x256_.webp",
+      "sha256": "d83698faacf88c66844f58c70ca2e0c3fc6c856a599b83ae7097315a0a8bacb9"
+    },
+    {
+      "type": "material",
+      "source_url": "https://api.everness.info/data/assets/UI_Icon/Item/characterskill_01_lv3_256x256_.webp",
+      "local_path": "data/resources/characters/yiermu/items/characterskill_01_lv3_256x256_.webp",
+      "sha256": "b34d73454c2c358fac16a0c76df0b2f09548fb821951a3116d6c93d8046b7903"
+    },
+    {
+      "type": "material",
+      "source_url": "https://api.everness.info/data/assets/UI_Icon/Item/Worldboss_material_07.webp",
+      "local_path": "data/resources/characters/yiermu/items/Worldboss_material_07.webp",
+      "sha256": "fabc6f2868069d2d38234f1f3cdd4e8c23878ee7a14a33c1a7c9769e8616a623"
+    },
+    {
+      "type": "material",
+      "source_url": "https://api.everness.info/data/assets/UI_Icon/Item/Icon_Fonizie.webp",
+      "local_path": "data/resources/characters/yiermu/items/Icon_Fonizie.webp",
+      "sha256": "3c98498dbd962083b7345a68ac530af4c21ae731907434412c60b356026dd032"
+    },
+    {
+      "type": "material",
+      "source_url": "https://api.everness.info/data/assets/UI_Icon/Item/item_Coin_Beetle.webp",
+      "local_path": "data/resources/characters/yiermu/items/item_Coin_Beetle.webp",
+      "sha256": "7cc563e96c1b2ab1b182870c7c38e72e6909411f4fe6da935dff44d7cb3535ce"
+    },
+    {
+      "type": "material",
+      "source_url": "https://api.everness.info/data/assets/UI_Icon/Item/weeklycloneboss_a04_01.webp",
+      "local_path": "data/resources/characters/yiermu/items/weeklycloneboss_a04_01.webp",
+      "sha256": "1e1922c46e6af00f7f12d8099f8075b320209d3a6eceabc70e7449705557bb23"
     }
   ],
   "provenance": {
@@ -3091,7 +3150,12 @@
     "source_url": "https://everness.info/zh-Hans/espers/1090",
     "imported_at": "2026-11-05T12:25:18Z",
     "source_license": "未声明",
-    "user_supplied_sources": []
+    "user_supplied_sources": [],
+    "supplemental_sources": [
+      "https://nte.nanoka.cc/character/1090",
+      "https://api.everness.info/data/main/zh-Hans/items.json"
+    ],
+    "updated_at": "2026-12-19T11:02:26Z"
   },
   "scope": {
     "included": [
@@ -3108,7 +3172,7 @@
       "推荐弧盘与卡带配置",
       "配队推荐"
     ],
-    "note": "按 Everness 资料站结构化数据适配；角色立绘、头像与觉醒/共鸣图标已从资料站资源接口下载并校验。推荐配置仍待实测。"
+    "note": "按 Everness 资料站结构化数据适配；角色立绘、头像与觉醒/共鸣图标已从资料站资源接口下载并校验。推荐配置仍待实测。 本次核对突破后属性、共鸣倍率及中文养成材料。"
   },
   "manual_review": [
     {

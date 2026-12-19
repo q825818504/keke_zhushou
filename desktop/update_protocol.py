@@ -15,7 +15,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 PRODUCT = 'koko-assistant'
 REPOSITORY = 'Alime17/koko-assistant-update'
-CHANNEL = f'https://gitee.com/{REPOSITORY}/raw/main/channels/'
+# 1.9 and older keep using channels/*.json with their original verification key.
+CHANNEL_PATH = 'channels/v2'
+CHANNEL = f'https://gitee.com/{REPOSITORY}/raw/main/{CHANNEL_PATH}/'
 HOSTS = {'gitee.com', 'foruda.gitee.com', 'api.gitee.com', 'raw.giteeusercontent.com'}
 # 第三方运行库（WebView2/VC++）允许直连微软官方源，避免把 220 MB 塞进 Gitee 附件配额。
 # 清单本身有 Ed25519 签名且钉死 sha256，域名白名单只负责挡住“清单里的 URL 被重定向到别处”。

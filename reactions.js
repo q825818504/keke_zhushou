@@ -45,7 +45,7 @@ function renderReactionSystem() {
     '<section class="reaction-system-note"><h2>' + escapeHtml(reactionKnowledge.system_heading || "系统说明") + '</h2><p>' + escapeHtml(reactionKnowledge.system_description || "") + '</p></section>' +
     '<section class="reaction-controls" aria-label="筛选环合"><div class="reaction-search"><input type="search" id="reactionSearch" placeholder="搜索环合、角色或效果…" aria-label="搜索环合、角色或效果" value="' + escapeHtml(reactionSearch) + '"></div><div class="reaction-filter-buttons" role="group" aria-label="按属性筛选"><button type="button" data-reaction-element="all"' + (reactionElement === "all" ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>全部</button>' + attributes.map(a => '<button type="button" data-reaction-element="' + escapeHtml(a.name) + '" aria-pressed="' + (reactionElement === a.name) + '">' + reactionBadge(a) + '</button>').join("") + '</div></section>' +
     '<div class="reaction-list-toolbar"><span id="reactionResultCount" role="status"></span><div><button type="button" class="ghost-button" data-reaction-expand>全部展开</button><button type="button" class="ghost-button" data-reaction-collapse>全部收起</button></div></div><div id="reactionCards" class="reaction-cards"></div>' +
-    '<footer class="reaction-attribution">异能环合资料整理自环世全鉴；作者 ' + escapeHtml(source.author || "") + '；许可 ' + escapeHtml(source.license || "") + '。非官方资料。</footer>';
+    '<footer class="reaction-attribution">环合基础资料整理自 ' + escapeHtml(source.author || "") + ' 的《环世全鉴》（' + escapeHtml(source.license || "") + '）。部分角色强化根据 Everness 中文角色资料补充。非官方资料。</footer>';
   renderReactionCards();
 }
 function bindReactionSystem() {

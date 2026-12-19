@@ -4,7 +4,7 @@ Windows 桌面版：用户端采用联网安装器，管理端保持独立 EXE�
 
 下面的静态页面启动方式用于开发与旧浏览器数据迁移，日常桌面使用无需运行 PowerShell 脚本。
 
-零依赖的本地角色资料与图鉴页面。页面默认进入面向用户的 Apple 风格角色指南：可以搜索角色、浏览基础定位、技能、推荐配装和养成材料；通过右上角“进入管理端”可切回维护者编辑工作台。角色资料从 `data/knowledge/characters/` 加载，目前包含真红和 Mysqil 页面中列出的其他 24 名角色；图鉴接入完整的 51 件弧盘、12 套空幕和 12 种驱动块形状。源页面未提供的数据会标记待补充。
+本地图鉴适配《异环》1.6，收录 29 名角色、55 件弧盘、12 套空幕和 12 种驱动块形状。可搜索角色、展开技能查看逐级倍率、浏览觉醒与共鸣、查询配装与养成材料。各端的构建边界见 [SPLIT-NOTES.md](SPLIT-NOTES.md)。
 
 ## 用户端与管理端
 
@@ -14,7 +14,24 @@ Windows 桌面版：用户端采用联网安装器，管理端保持独立 EXE�
 
 直接打开 [index.html](./index.html)。页面由 `index.html`、`styles.css`、`app.js` 和本地知识数据组成，不需要构建步骤。
 
-## 更新角色来源数据
+## 更新 Everness 资料
+
+[Everness 中文站](https://everness.info/zh-Hans) 补充了 Exe、妮夏、绘莉，以及静候彩铃、虚线彼方、e8=Q#、花匣剧场等弧盘信息。绘莉的两项都市特技和部分参数尚不完整，已保留待核实标记。导入器用 [异环信息站](https://www.ntestation.com/) 校对 Exe 和妮夏的技能倍率及部分调弧小数，常规技能校对至 11 级，援护技至 10 级，以上等级保留 Everness 的精度。角色属性按照本地图鉴的等级规则计入已完成的突破。
+
+使用 Python 3.10 或更新版本，按弧盘、角色的顺序运行。加 `--check` 可以只核对线上资料和本地成品，下载缓存存放在 `artifacts/everness/`。角色导入器还可用 `--offline` 读取缓存。
+
+```powershell
+python scripts/import_everness_arcs.py
+python scripts/import_everness_characters.py
+node scripts/check_everness.cjs
+node scripts/smoke_check_app.js
+node scripts/check_esper_cycles.js
+node scripts/check_terminal_puzzle.cjs
+```
+
+角色与弧盘使用稳定的本地 ID。导入器遇到未知名称会要求先核对映射。新增角色还需核对环合强化、OCR 名称和装备盘面。手工维护的配置通过 `character_overrides.json` 单独保存。管理端发布前需核对各来源的授权，环世全鉴的许可只适用于其提供的资料。
+
+## 更新环世全鉴角色来源数据
 
 更新来源需要 PowerShell 7 和 Python 3.10+（仅使用标准库）。从项目目录运行：
 

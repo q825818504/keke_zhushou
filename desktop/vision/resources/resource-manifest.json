@@ -3,8 +3,8 @@
   "files": [
     {
       "path": "catalog.json",
-      "size": 2694,
-      "sha256": "8b9409d3e2d0cd4f2c485e619eab84385ee790c9e1f7e42f708d739749a9c91b"
+      "size": 2874,
+      "sha256": "e7bfeaf2f728cf59a3220f38c1a66c9a8240f6148448db530fa5c64f88682388"
     },
     {
       "path": "config/stats.json",

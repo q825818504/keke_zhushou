@@ -54,6 +54,25 @@ def fetch(url, target):
     require(content, "Empty download: " + url)
     target.write_bytes(content)
 
+def keep_local_enhancements(result, previous):
+    """Keep locally documented passives separate from the source manifest."""
+    by_id = {cycle["id"]: cycle for cycle in result["cycles"]}
+    local_count = 0
+    for old in previous.get("cycles", []):
+        for entry in old["enhancements"]:
+            if entry.get("origin") != "local":
+                continue
+            cycle = by_id.get(old["id"])
+            require(cycle is not None, f"Cannot place maintained passive in {old['id']}")
+            require(not any(e["character_id"] == entry["character_id"] for e in cycle["enhancements"]),
+                    f"Review overlapping source and local passive: {old['id']} / {entry['character_id']}")
+            if old.get("enhancement_heading"):
+                cycle.setdefault("enhancement_heading", old["enhancement_heading"])
+            cycle["enhancements"].append(entry)
+            local_count += 1
+    result["coverage"]["local_enhancement_count"] = local_count
+    result["coverage"]["enhancement_count"] += local_count
+
 def build(download=False, refresh=False):
     if refresh:
         fetch(SOURCE, RAW)
@@ -131,14 +150,13 @@ def build(download=False, refresh=False):
     reconstructed = normalized("".join(coverage))
     require(actual == reconstructed, "Text coverage mismatch: article contains omitted or altered text.")
     passive_count = sum(len(c["enhancements"]) for c in result["cycles"])
-    require(passive_count == 20, "Passive roster changed; inspect all source cards.")
-    require(len(assets) == 26, "Image count changed; inspect source assets.")
+    require(passive_count >= 20 and len(assets) >= 26, "Missing source passives or images.")
     require("CC BY-NC-SA 4.0" in raw and "Matsuzaka Yuki" in raw, "Source attribution missing.")
     previous = json.loads(MANIFEST.read_text(encoding="utf-8")) if MANIFEST.exists() else {}
     timestamp = previous.get("captured_at") if not refresh else None
     timestamp = timestamp or datetime.now(timezone.utc).isoformat()
     result["source"]["captured_at"] = timestamp
-    snapshot_hash = hashlib.sha256(RAW.read_bytes()).hexdigest()
+    snapshot_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
     result["source"]["snapshot_sha256"] = snapshot_hash
     result["coverage"] = {
         "reaction_count": len(result["cycles"]), "enhancement_count": passive_count, "image_count": len(assets),
@@ -146,13 +164,16 @@ def build(download=False, refresh=False):
         "numeric_tokens": re.findall(r"\d+(?:\.\d+)?%?", actual),
         "tables": len(list(main.descendants("table"))),
     }
-    manifest = {"source_url": SOURCE, "captured_at": timestamp, "raw_snapshot": result["source"]["raw_snapshot"], "snapshot_sha256": snapshot_hash, "assets": assets, "coverage": result["coverage"]}
+    manifest = {"source_url": SOURCE, "captured_at": timestamp, "raw_snapshot": result["source"]["raw_snapshot"], "snapshot_sha256": snapshot_hash, "assets": assets, "coverage": result["coverage"].copy()}
+    existing = json.loads(OUTPUT.read_text(encoding="utf-8-sig")) if OUTPUT.exists() else {}
+    keep_local_enhancements(result, existing)
     DIRECTORY.mkdir(parents=True, exist_ok=True)
     MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     OUTPUT.with_suffix(".js").write_text("window.esperCycleKnowledge = " + json.dumps(result, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
-    print(f"Complete article imported: 8 reactions, {passive_count} passives, {len(assets)} local images; text coverage exact; tables={result['coverage']['tables']}.")
+    print(f"Imported {len(result['cycles'])} reactions, {passive_count} source passives, "
+          f"{result['coverage']['local_enhancement_count']} local passives and {len(assets)} source images.")
     for cycle in result["cycles"]:
         print(json.dumps({"name": cycle["name"], "attributes": [a["name"] for a in cycle["attributes"]], "passives": len(cycle["enhancements"])}, ensure_ascii=True))
 

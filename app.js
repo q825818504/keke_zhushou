@@ -1319,9 +1319,22 @@ function renderArcDriveList() {
   renderArcDriveDetail();
 }
 
+function arcDriveAttribution(item) {
+  if (!item) return "";
+  const source = item.source || arcDriveCatalog.source || {};
+  const site = source.site || source.source;
+  const author = source.author || source.source_author;
+  const license = source.license || source.source_license;
+  const licenseLabel = license === "未声明" ? "许可未声明" : license && `许可 ${license}`;
+  const effect = source.passive?.site ? "调弧效果来自 " + source.passive.site : "";
+  const precision = source.rank_precision?.site ? "倍率校对来自 " + source.rank_precision.site : "";
+  return [site, author, licenseLabel, effect, precision].filter(Boolean).join(" · ");
+}
+
 function renderArcDriveDetail() {
   const target = $("#arcDriveDetail");
   const item = (arcDriveCatalog.items || []).find((entry) => entry.id === selectedArcDriveId);
+  setText("#arcDriveAttribution", arcDriveAttribution(item));
   if (!target) return;
   if (!item) {
     target.innerHTML = emptyState("从左侧选择一件弧盘查看本地资料");
@@ -1340,11 +1353,6 @@ function renderArcDriveDetail() {
 function initArcDriveCatalog() {
   const entries = arcDriveCatalog.items || [];
   if (!entries.some((item) => item.id === selectedArcDriveId)) selectedArcDriveId = entries[0]?.id || "";
-  const source = arcDriveCatalog.source || {};
-  const attribution = $("#arcDriveAttribution");
-  if (attribution) {
-    attribution.textContent = `${source.site || "Mysqil · 环世全鉴"} · 弧盘资料；作者 ${source.author || "Matsuzaka Yuki"}；许可 ${source.license || "CC BY-NC-SA 4.0"}。非官方资料。`;
-  }
   renderArcDriveList();
 }
 
@@ -1988,7 +1996,6 @@ function userCarouselSetPosition(animate = true) {
 function userCarouselUpdateActive(entries) {
   const track = $("#userCharacterCarouselTrack");
   if (!track || !entries.length) return;
-  const activeIndex = userCarouselNormalize(userCarouselCursor, entries.length);
   track.querySelectorAll("[data-user-character]").forEach((card) => {
     const position = Number(card.dataset.carouselPosition);
     const isActive = position === userCarouselCursor;
@@ -2011,14 +2018,17 @@ function renderUserCharacterRail() {
     return;
   }
   const selectedIndex = Math.max(0, entries.findIndex(([name]) => name === selectedCharacter));
-  userCarouselCursor = entries.length + selectedIndex;
-  const cards = [...entries, ...entries, ...entries].map(([name, data], position) => `
+  // Search results must show each character once. Only the unfiltered rail loops.
+  userCarouselCursor = userCharacterSearchQuery ? selectedIndex : entries.length + selectedIndex;
+  const visible = userCharacterSearchQuery ? entries : [...entries, ...entries, ...entries];
+  const cards = visible.map(([name, data], position) => `
     <button class="user-character-card" type="button" data-user-character="${escapeHtml(name)}" data-carousel-position="${position}" aria-pressed="false" aria-label="打开${escapeHtml(name)}角色资料">
       <span class="user-character-avatar">${data.icon ? `<img src="${escapeHtml(data.icon)}" alt="" loading="lazy">` : escapeHtml(name.slice(0, 1))}</span>
-      <span class="user-character-copy"><b>${escapeHtml(name)}</b><span>${escapeHtml([data.role, data.sourcePosition].filter(Boolean).join(" · ") || "定位待补充")}</span></span>
+      <span class="user-character-copy"><b>${escapeHtml(name)}</b><span>${escapeHtml([data.role, data.sourcePosition].filter(v => v && v !== "待补充").join(" · ") || "定位待补充")}</span></span>
       <span class="user-character-element">${escapeHtml(data.element || "?")}</span>
     </button>`).join("");
   rail.innerHTML = `<button class="user-carousel-arrow pressable" type="button" data-user-carousel="prev" aria-label="上一个角色"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14.5 5-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="user-character-carousel-viewport" id="userCharacterCarouselViewport"><div class="user-character-carousel-track" id="userCharacterCarouselTrack">${cards}</div></div><button class="user-carousel-arrow pressable" type="button" data-user-carousel="next" aria-label="下一个角色"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9.5 5 7 7-7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+  rail.querySelectorAll("[data-user-carousel]").forEach(button => { button.disabled = entries.length < 2; });
   window.requestAnimationFrame(() => {
     userCarouselSetPosition(false);
     userCarouselUpdateActive(entries);
@@ -2035,6 +2045,10 @@ function userCarouselMove(direction) {
   const entries = userCharacterEntries();
   if (entries.length < 2 || !direction) return;
   const length = entries.length;
+  if (userCharacterSearchQuery) {
+    userCarouselSelectCard(entries[userCarouselNormalize(userCarouselCursor + direction, length)][0]);
+    return;
+  }
   if (direction > 0 && userCarouselCursor >= length * 2 - 1) {
     userCarouselCursor = length - 1;
     userCarouselSetPosition(false);
@@ -2061,7 +2075,7 @@ function userCarouselMoveTo(position) {
     userCarouselMove(Math.sign(delta));
     return;
   }
-  userCarouselCursor = entries.length + targetIndex;
+  userCarouselCursor = userCharacterSearchQuery ? targetIndex : entries.length + targetIndex;
   userCarouselDragOffset = 0;
   userCarouselSetPosition(true);
   userCarouselCommit(entries, userCarouselCursor);
@@ -2074,7 +2088,7 @@ function userCarouselSelectCard(name) {
   if (targetIndex < 0) return;
   const currentIndex = userCarouselNormalize(userCarouselCursor, entries.length);
   if (targetIndex === currentIndex && name === selectedCharacter) return;
-  userCarouselCursor = entries.length + targetIndex;
+  userCarouselCursor = userCharacterSearchQuery ? targetIndex : entries.length + targetIndex;
   userCarouselDragOffset = 0;
   userCarouselSetPosition(true);
   userCarouselCommit(entries, userCarouselCursor);
@@ -2109,7 +2123,7 @@ function bindUserCarouselPointer() {
   };
   rail.addEventListener("pointerdown", (event) => {
     const viewport = event.target.closest(".user-character-carousel-viewport");
-    if (!viewport || (event.pointerType === "mouse" && event.button !== 0)) return;
+    if (!viewport || viewport.querySelectorAll("[data-user-character]").length < 2 || (event.pointerType === "mouse" && event.button !== 0)) return;
     const track = viewport.querySelector(".user-character-carousel-track");
     userCarouselDrag = { pointerId: event.pointerId, startX: event.clientX, startTime: performance.now(), moved: false, tapName: event.target.closest("[data-user-character]")?.dataset.userCharacter || "" };
     userCarouselDragOffset = 0;
@@ -2134,8 +2148,8 @@ function renderUserHero(knowledge) {
   const basic = knowledge.basic || {};
   const facts = knowledge.mechanism_facts || {};
   const portrait = userAsset(knowledge, "character_portrait");
-  const tags = [basic.element, basic.role, basic.position, basic.cassette_type].filter(Boolean);
-  target.innerHTML = `<div class="user-hero-copy"><span class="user-hero-kicker"><i></i>${escapeHtml(basic.rarity || "角色")} · ${escapeHtml(basic.rating || "资料已整理")}</span><h2>${escapeHtml(knowledge.name)}</h2><p>${escapeHtml(basic.summary || "从技能机制、推荐配装到养成材料，查看这名角色的完整资料。")}</p><div class="user-hero-tags">${tags.map((tag) => `<span class="user-hero-tag">${escapeHtml(tag)}</span>`).join("")}</div><div class="user-hero-actions"><button class="user-hero-action pressable" type="button" data-user-action="build">查看推荐配装</button><button class="user-hero-action secondary pressable" type="button" data-user-action="skills">${escapeHtml(facts.primary_reaction || "查看技能机制")}</button></div></div><div class="user-hero-art">${portrait ? `<img src="${escapeHtml(portrait)}" alt="${escapeHtml(knowledge.name)}立绘">` : `<span class="user-hero-art-fallback">${escapeHtml(knowledge.name.slice(0, 1))}</span>`}</div>`;
+  const tags = [basic.element, basic.role, basic.position, basic.cassette_type].filter(v => v && v !== "待补充");
+  target.innerHTML = `<div class="user-hero-copy"><span class="user-hero-kicker"><i></i>${escapeHtml(basic.rarity || "角色")} · ${escapeHtml(basic.rating && basic.rating !== "待确认" ? basic.rating : "角色图鉴")}</span><h2>${escapeHtml(knowledge.name)}</h2><p>${escapeHtml(basic.summary || "从技能机制、推荐配装到养成材料，查看这名角色的完整资料。")}</p><div class="user-hero-tags">${tags.map((tag) => `<span class="user-hero-tag">${escapeHtml(tag)}</span>`).join("")}</div><div class="user-hero-actions"><button class="user-hero-action pressable" type="button" data-user-action="build">查看推荐配装</button><button class="user-hero-action secondary pressable" type="button" data-user-action="skills">${escapeHtml(facts.primary_reaction || "查看技能机制")}</button></div></div><div class="user-hero-art">${portrait ? `<img src="${escapeHtml(portrait)}" alt="${escapeHtml(knowledge.name)}立绘">` : `<span class="user-hero-art-fallback">${escapeHtml(knowledge.name.slice(0, 1))}</span>`}</div>`;
 }
 
 function userBuildCard(data, type, fallback, extra = "") {
@@ -2155,18 +2169,48 @@ function renderUserOverview(knowledge) {
   const materials = userMaterialEntries(knowledge, knowledge.base_stats?.level_cap || 80, userSkillTargets);
   const recommended = knowledge.recommended || {};
   const cassette = resolveRecommendedCassette(knowledge);
-  return `<section class="user-section-heading"><div><span class="user-section-kicker">角色概览</span><h2>先知道怎么用，再决定怎么养。</h2><p>${escapeHtml(factsForUser(knowledge))}</p></div></section><div class="user-overview-grid"><article class="user-metric-card"><span>定位</span><b>${escapeHtml(basic.role || "待补充")}</b><small>${escapeHtml(basic.position || "站位待补充")}</small></article><article class="user-metric-card"><span>技能资料</span><b>${skills.length}</b><small>项结构化技能</small></article><article class="user-metric-card"><span>养成材料</span><b>${materials.length}</b><small>种材料汇总</small></article><article class="user-metric-card"><span>等级上限</span><b>Lv.${knowledge.base_stats?.level_cap || "—"}</b><small>基础属性成长</small></article></div><div class="user-overview-columns"><section class="user-surface"><div class="user-section-heading"><div><span class="user-section-kicker">推荐起点</span><h2>先从这套配置开始。</h2></div><button class="user-text-action pressable" type="button" data-user-action="build">查看完整配装 →</button></div><div class="user-build-grid">${userBuildCard(recommended.weapon, "推荐武器", "武", recommended.weapon?.rating ? `${recommended.weapon.rating}级推荐` : "资料已整理")}${userBuildCard(cassette, "推荐空幕", "幕", cassette?.acquisition || "获取方式待补充")}</div></section><section class="user-surface user-highlight-card"><span class="user-section-kicker">玩法提示</span><div><h3>${escapeHtml(basic.role || "这个角色")}的核心是把机制用在正确时机。</h3><p>进入技能页查看完整描述，再到养成页按你的实际目标规划材料。</p></div></section></div>`;
+  return `<section class="user-section-heading"><div><span class="user-section-kicker">角色概览</span><h2>先知道怎么用，再决定怎么养。</h2><p>${escapeHtml(factsForUser(knowledge))}</p></div></section><div class="user-overview-grid"><article class="user-metric-card"><span>定位</span><b>${escapeHtml(basic.role || "待补充")}</b><small>${escapeHtml(basic.position && basic.position !== "待补充" ? basic.position : basic.cassette_type ? basic.cassette_type + "弧盘" : "站位待补充")}</small></article><article class="user-metric-card"><span>技能资料</span><b>${skills.length}</b><small>项结构化技能</small></article><article class="user-metric-card"><span>养成材料</span><b>${materials.length}</b><small>种材料汇总</small></article><article class="user-metric-card"><span>等级上限</span><b>Lv.${knowledge.base_stats?.level_cap || "—"}</b><small>基础属性成长</small></article></div><div class="user-overview-columns"><section class="user-surface"><div class="user-section-heading"><div><span class="user-section-kicker">推荐起点</span><h2>先从这套配置开始。</h2></div><button class="user-text-action pressable" type="button" data-user-action="build">查看完整配装 →</button></div><div class="user-build-grid">${userBuildCard(recommended.weapon, "推荐武器", "武", recommended.weapon?.rating ? `${recommended.weapon.rating}级推荐` : "资料已整理")}${userBuildCard(cassette, "推荐空幕", "幕", cassette?.acquisition || "获取方式待补充")}</div></section><section class="user-surface user-highlight-card"><span class="user-section-kicker">玩法提示</span><div><h3>${escapeHtml(basic.role || "这个角色")}的核心是把机制用在正确时机。</h3><p>进入技能页查看完整描述，再到养成页按你的实际目标规划材料。</p></div></section></div>`;
+}
+
+function userSkillValue(parameter, level) {
+  const value = parameter.values?.[level - 1] ?? (level === 1 ? parameter.current_value : null);
+  return value == null || value === "" ? "—" : value;
 }
 
 function userSkillCard(skill, index) {
-  const summary = skill.description_parts?.map((part) => `${part.name || ""}${part.text || ""}`).join(" ") || skill.raw_text || "暂无技能摘要。";
+  const categories = { Melee: "普通攻击", Skill: "变轨技能", UltraSkill: "极轨终结", QTE: "援护技", Passive: "被动技能", Peculiarity: "角色特性", City: "都市特技" };
+  const name = skill.name || `技能 ${index + 1}`;
+  const parts = (skill.description_parts || []).filter(part => part?.text || part?.name);
+  const summary = parts.map(part => part.text || part.name).join(" ") || skill.raw_text || "暂无技能描述。";
   const parameters = skill.parameters || [];
-  return `<article class="user-skill-card"><div class="user-skill-card-head"><div><span>${escapeHtml(skill.category || `技能 ${index + 1}`)}</span><b>${escapeHtml(skill.name || "未命名技能")}</b></div><span class="user-skill-level">${skill.level_cap ? `Lv.${skill.level_cap}` : "机制"}</span></div><p>${escapeHtml(summary.slice(0, 180))}</p>${parameters.length ? `<div class="user-skill-parameters">${parameters.slice(0, 3).map((parameter) => `<span class="user-skill-parameter">${escapeHtml(parameter.label)} · ${escapeHtml(parameter.current_value || parameter.values?.[0] || "—")}</span>`).join("")}</div>` : ""}</article>`;
+  const levels = Math.max(1, ...parameters.map(parameter => parameter.values?.length || 0));
+  const description = parts.length
+    ? parts.map(part => `<p>${part.name && part.name !== name ? `<strong>${escapeHtml(part.name)}</strong>` : ""}${escapeHtml(part.text)}</p>`).join("")
+    : `<p>${escapeHtml(summary)}</p>`;
+  const picker = levels > 1 ? `<label>查看等级<select data-user-skill-level="${index}" aria-label="${escapeHtml(name)}的参数等级">
+    ${Array.from({ length: levels }, (_, i) => `<option value="${i + 1}">Lv.${i + 1}</option>`).join("")}
+  </select></label>` : "";
+  return `<details class="user-skill-card">
+    <summary aria-label="${escapeHtml(name)}的技能详情">
+      <span class="user-skill-card-head"><span><span>${escapeHtml(categories[skill.category] || skill.category || `技能 ${index + 1}`)}</span><b>${escapeHtml(name)}</b></span>
+        <span class="user-skill-level">${skill.level_cap ? `最高 Lv.${escapeHtml(skill.level_cap)}` : "机制"}</span>
+      </span>
+      <span class="user-skill-preview">${escapeHtml(summary)}</span>
+      ${parameters.length ? `<span class="user-skill-parameters">${levels > 1 ? "<span>Lv.1</span>" : ""}${parameters.slice(0, 3).map(parameter =>
+        `<span class="user-skill-parameter">${escapeHtml(parameter.label)} · ${escapeHtml(userSkillValue(parameter, 1))}</span>`).join("")}</span>` : ""}
+      <span class="user-skill-toggle">技能详情${parameters.length ? ` · ${parameters.length} 项参数` : ""}</span>
+    </summary>
+    ${description}
+    ${parameters.length ? `<div class="user-skill-values">
+      <div class="user-skill-values-head"><b>技能参数</b>${picker}</div>
+      <dl>${parameters.map(parameter => `<div><dt>${escapeHtml(parameter.label)}</dt><dd>${escapeHtml(userSkillValue(parameter, 1))}</dd></div>`).join("")}</dl>
+    </div>` : ""}
+  </details>`;
 }
 
 function renderUserSkills(knowledge) {
   const skills = knowledge.skills || [];
-  return `<section class="user-section-heading"><div><span class="user-section-kicker">技能资料</span><h2>把机制讲清楚。</h2><p>先看每项技能的作用，再展开完整倍率和升级信息。</p></div></section>${skills.length ? `<div class="user-skills-grid">${skills.map((skill, index) => userSkillCard(skill, index)).join("")}</div>` : `<div class="user-empty">当前角色暂无可展示的技能资料。</div>`}`;
+  return `<section class="user-section-heading"><div><span class="user-section-kicker">技能资料</span><h2>把机制讲清楚。</h2><p>展开技能卡片查看完整说明，切换等级对比技能参数。</p></div></section>${skills.length ? `<div class="user-skills-grid">${skills.map((skill, index) => userSkillCard(skill, index)).join("")}</div>` : `<div class="user-empty">当前角色暂无可展示的技能资料。</div>`}`;
 }
 
 function renderUserBuild(knowledge) {
@@ -2276,6 +2320,15 @@ function bindUserExperience() {
     if (event.target.id === "userTargetLevel") updateUserCultivationTarget(event.target, activeKnowledge);
   });
   $("#userTabPanel")?.addEventListener("change", (event) => {
+    if (event.target.matches("[data-user-skill-level]")) {
+      const skill = activeKnowledge?.skills?.[Number(event.target.dataset.userSkillLevel)];
+      if (!skill) return;
+      const level = Number(event.target.value);
+      event.target.closest(".user-skill-values").querySelectorAll("dd").forEach((cell, i) => {
+        cell.textContent = userSkillValue(skill.parameters[i], level);
+      });
+      return;
+    }
     if (event.target.matches("[data-user-skill-target]")) {
       const index = Number(event.target.dataset.userSkillTarget);
       const skill = activeKnowledge?.cultivation?.skills?.[index];
@@ -2752,7 +2805,7 @@ function renderUserArcDriveRoute() {
     const value = row.values_at_breakpoints?.[levelIndex] ?? row.current_value;
     return '<div><span>' + escapeHtml(row.name || "属性") + '</span><b>' + escapeHtml(formatArcDriveStat(value, row.is_percent)) + '</b></div>';
   }).join("") : emptyState("暂无等级属性数据");
-  const detail = selected ? '<article class="user-library-detail"><div class="user-library-detail-head"><div class="user-library-detail-image">' + (selected.image?.local_path ? '<img src="' + escapeHtml(selected.image.local_path) + '" alt="' + escapeHtml(selected.name) + '">' : "弧") + '</div><div><span class="user-result-pill">' + escapeHtml((selected.rarity || "—") + "级 · " + (selected.type || "弧盘")) + '</span><h2>' + escapeHtml(selected.name) + '</h2><p>' + escapeHtml(selected.overview || selected.description || "查看弧盘属性与调弧效果。") + '</p>' + '</div></div><section class="arc-drive-detail-section"><div class="arc-detail-section-head"><div><h3>等级属性</h3><small>随所选等级查看属性成长</small></div><label class="arc-level-select">等级<select data-user-arc-level aria-label="弧盘等级">' + levels + '</select></label></div><div class="user-library-stat-grid">' + statMarkup + '</div></section>' + (selected.description ? '<section class="user-library-copy"><span>说明</span><p>' + escapeHtml(selected.description) + '</p></section>' : "") + '<section class="user-library-copy"><span>' + escapeHtml(selected.passive?.title || "调弧效果") + '</span><div class="arc-rank-select" role="group" aria-label="用户端调弧等级">' + ranks + '</div><p>' + escapeHtml(currentEffect) + '</p></section></article>' : '<div class="user-empty">没有找到符合条件的弧盘。</div>';
+  const detail = selected ? '<article class="user-library-detail"><div class="user-library-detail-head"><div class="user-library-detail-image">' + (selected.image?.local_path ? '<img src="' + escapeHtml(selected.image.local_path) + '" alt="' + escapeHtml(selected.name) + '">' : "弧") + '</div><div><span class="user-result-pill">' + escapeHtml((selected.rarity || "—") + "级 · " + (selected.type || "弧盘")) + '</span><h2>' + escapeHtml(selected.name) + '</h2><p>' + escapeHtml(selected.overview || selected.description || "查看弧盘属性与调弧效果。") + '</p>' + '</div></div><section class="arc-drive-detail-section"><div class="arc-detail-section-head"><div><h3>等级属性</h3><small>随所选等级查看属性成长</small></div><label class="arc-level-select">等级<select data-user-arc-level aria-label="弧盘等级">' + levels + '</select></label></div><div class="user-library-stat-grid">' + statMarkup + '</div></section>' + (selected.description ? '<section class="user-library-copy"><span>说明</span><p>' + escapeHtml(selected.description) + '</p></section>' : "") + '<section class="user-library-copy"><span>' + escapeHtml(selected.passive?.title || "调弧效果") + '</span><div class="arc-rank-select" role="group" aria-label="用户端调弧等级">' + ranks + '</div><p>' + escapeHtml(currentEffect) + '</p></section><footer class="catalog-attribution">' + escapeHtml(arcDriveAttribution(selected)) + '</footer></article>' : '<div class="user-empty">没有找到符合条件的弧盘。</div>';
   target.innerHTML = '<div class="user-route-intro"><div><span class="user-section-kicker">图鉴</span><h1 id="userArcDriveTitle">弧盘</h1><p>查看等级属性与调弧效果，按当前目标调整调弧等级。</p></div><div class="user-route-status"><i></i><span>' + items.length + ' / ' + (arcDriveCatalog.items || []).length + ' 件</span></div></div><div class="user-library-toolbar"><label class="user-search"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4 4" stroke="currentColor" stroke-linecap="round"/></svg><input id="userArcDriveSearch" type="search" value="' + escapeHtml(userArcDriveSearchQuery) + '" placeholder="搜索弧盘名称、类型或效果" aria-label="搜索弧盘"></label></div><div class="user-library-layout"><div class="user-library-grid" aria-label="用户端弧盘列表">' + (cards || '<div class="user-empty">没有找到符合条件的弧盘。</div>') + '</div>' + detail + '</div>';
 }
 

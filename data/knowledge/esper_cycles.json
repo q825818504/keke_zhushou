@@ -325,9 +325,26 @@
         }
       ],
       "description": "触发异能环合后的12秒内，目标受到灵属性或咒属性异能伤害时，将额外受到一次原伤害20%的追加攻击伤害。",
-      "enhancements": [],
+      "enhancements": [
+        {
+          "character_id": "lingke",
+          "character_name": "灵可",
+          "label": "被动技能",
+          "description": "「覆纹」强化：灵可在队时，「覆纹」的额外追加攻击伤害基础值提高至30%。队伍对处于「覆纹」状态的目标造成的追加攻击伤害提高10%。",
+          "origin": "local",
+          "source_note": "依据 Everness 中文角色资料中灵可的被动技能「弱点感应」整理，已核对本地角色档案中的技能原文。",
+          "source_url": "https://everness.info/zh-Hans/espers/1072",
+          "image": {
+            "source_url": "https://wiki.mysqil.com/images/characters/lingke-icon.webp",
+            "source_path": "/images/characters/lingke-icon.webp",
+            "local_path": "data/resources/characters/lingke/characters/lingke-icon.webp",
+            "sha256": "97171cbf02f713de200cd805f6b0eeecb1acf778afdc290843e8637be490c35e"
+          }
+        }
+      ],
       "source_url": "https://wiki.mysqil.com/esper-cycles",
-      "source_collapse_id": "cycle_3"
+      "source_collapse_id": "cycle_3",
+      "enhancement_heading": "角色强化被动"
     },
     {
       "id": "cycle_5",
@@ -388,6 +405,36 @@
             "source_path": "/images/characters/adeler-icon.webp",
             "local_path": "data/mysqil/esper-cycles/assets/characters/adeler-icon.webp",
             "sha256": "4e96faa1404c8aba9eeb8c71d98684929c3076ee850e33ed44a59811f20537da"
+          }
+        },
+        {
+          "character_id": "canhong",
+          "character_name": "残虹",
+          "label": "被动技能",
+          "description": "「浊燃」强化：「浊燃」最多可叠加3层。队伍向处于「浊燃」状态的目标每施加1层持续伤害效果，残虹就会追加1层「浊燃」。已有各层的伤害、元素类型和持续时间都按本次「浊燃」刷新。施加「浊燃」不会重复触发此效果。",
+          "origin": "local",
+          "source_note": "依据 Everness 中文角色资料中残虹的被动技能「暮落残阳」整理，已核对本地角色档案中的技能原文。",
+          "source_url": "https://everness.info/zh-Hans/espers/1036",
+          "image": {
+            "source_url": "https://wiki.mysqil.com/images/characters/canhong-icon.webp",
+            "source_path": "/images/characters/canhong-icon.webp",
+            "local_path": "data/resources/characters/canhong/characters/canhong-icon.webp",
+            "sha256": "f7915cd07c8b2df1c92c46386498ead0f480104d98da08400dfb9162d355b127"
+          }
+        },
+        {
+          "character_id": "huili",
+          "character_name": "绘莉",
+          "label": "被动技能",
+          "description": "「浊燃」强化：「浊燃」造成伤害时，绘莉额外独立获得4点「喝彩」，每秒最多触发1次。",
+          "origin": "local",
+          "source_note": "依据 Everness 中文角色资料中绘莉的被动技能「群像剧场」整理，仅收录明确标注的「浊燃」强化效果。",
+          "source_url": "https://everness.info/zh-Hans/espers/1044",
+          "image": {
+            "source_url": "https://api.everness.info/data/assets/UI_Icon/Appearance/1044/Fashion_1044_0/200_Fashion_1044_0.webp",
+            "source_path": "/data/assets/UI_Icon/Appearance/1044/Fashion_1044_0/200_Fashion_1044_0.webp",
+            "local_path": "data/resources/characters/huili/characters/huili-icon.webp",
+            "sha256": "c0971d986d6286dea966a76d15093a97a18b75485ef580e7cf3b182db070c8f9"
           }
         }
       ],
@@ -454,6 +501,51 @@
             "source_path": "/images/characters/haiyue-icon.webp",
             "local_path": "data/mysqil/esper-cycles/assets/characters/haiyue-icon.webp",
             "sha256": "3480f5e7834e0c480837484b54579ce515ffef4084c73a8fb274c930f24b66af"
+          }
+        },
+        {
+          "character_id": "heiyu",
+          "character_name": "黑羽",
+          "label": "被动技能",
+          "description": "「黯星」强化：「黯星」结束时，黑羽对目标造成额外心灵伤害，数值为状态期间目标实际累计所受伤害的20%，上限为黑羽基础攻击力的1000倍。累计伤害不计入触发本次「黯星」的援护技及「黯星」自身伤害。额外伤害不受其他增减伤效果影响。随后黑羽再施加1次「黯星」，以此方式施加的「黯星」无法再次触发追加施加效果。",
+          "origin": "local",
+          "source_note": "依据 Everness 中文角色资料中黑羽的被动技能「鸫歌」整理，已核对本地角色档案中的技能原文。",
+          "source_url": "https://everness.info/zh-Hans/espers/1042",
+          "image": {
+            "source_url": "https://wiki.mysqil.com/images/characters/heiyu-icon.webp",
+            "source_path": "/images/characters/heiyu-icon.webp",
+            "local_path": "data/resources/characters/heiyu/characters/heiyu-icon.webp",
+            "sha256": "5d8b811d1d6db24e75200de26987696b20c2622551d1976f3426dc94924ffa2f"
+          }
+        },
+        {
+          "character_id": "nixia",
+          "character_name": "妮夏",
+          "label": "被动技能",
+          "description": "「黯星」强化：「黯星」结束时，妮夏对目标造成额外心灵伤害，数值为状态期间目标实际累计所受伤害的12%，上限为妮夏基础攻击力的800倍。累计伤害不计入触发本次「黯星」的援护技及「黯星」自身伤害。额外伤害不受其他增减伤效果影响。随后妮夏再施加1次「黯星」，以此方式施加的「黯星」无法再次触发追加施加效果。同类效果每次仅生效1个，取伤害最高者。",
+          "origin": "local",
+          "source_note": "依据 Everness 中文角色资料中妮夏的被动技能「闪将」整理，仅收录明确标注的「黯星」强化效果。",
+          "source_url": "https://everness.info/zh-Hans/espers/1078",
+          "image": {
+            "source_url": "https://api.everness.info/data/assets/UI_Icon/Appearance/1078/Fashion_1078_0/200_Fashion_1078_0.webp",
+            "source_path": "/data/assets/UI_Icon/Appearance/1078/Fashion_1078_0/200_Fashion_1078_0.webp",
+            "local_path": "data/resources/characters/nixia/characters/nixia-icon.webp",
+            "sha256": "8771c092c0774d926794992eaef757b0ae4a6cc9ffceb9e22aeaafda4b622b25"
+          }
+        },
+        {
+          "character_id": "exe",
+          "character_name": "Exe",
+          "label": "被动技能",
+          "description": "「黯星」强化：队伍触发「黯星」时，若 Exe 的「评分」低于 SS，直接升至 SS。",
+          "origin": "local",
+          "source_note": "依据 Everness 中文角色资料中 Exe 的被动技能「额外得分」整理，仅收录明确标注的「黯星」强化效果。",
+          "source_url": "https://everness.info/zh-Hans/espers/1074",
+          "image": {
+            "source_url": "https://api.everness.info/data/assets/UI_Icon/Appearance/1074/Fashion_1074_0/200_Fashion_1074_0.webp",
+            "source_path": "/data/assets/UI_Icon/Appearance/1074/Fashion_1074_0/200_Fashion_1074_0.webp",
+            "local_path": "data/resources/characters/exe/characters/exe-icon.webp",
+            "sha256": "75ad74bad2d8604c26885b5cb6861c56613dad5c25bec7e8d3d3a5b223a7ddbb"
           }
         }
       ],
@@ -548,14 +640,31 @@
         }
       ],
       "description": "触发异能环合后的12秒内，目标受到魂属性或相属性异能伤害时，所受伤害量提升20%。",
-      "enhancements": [],
+      "enhancements": [
+        {
+          "character_id": "heiyu",
+          "character_name": "黑羽",
+          "label": "被动技能",
+          "description": "「浸染」强化：「浸染」的基础增伤提高至30%，持续时间延长至20秒。",
+          "origin": "local",
+          "source_note": "依据 Everness 中文角色资料中黑羽的被动技能「鸫歌」整理，已核对本地角色档案中的技能原文。",
+          "source_url": "https://everness.info/zh-Hans/espers/1042",
+          "image": {
+            "source_url": "https://wiki.mysqil.com/images/characters/heiyu-icon.webp",
+            "source_path": "/images/characters/heiyu-icon.webp",
+            "local_path": "data/resources/characters/heiyu/characters/heiyu-icon.webp",
+            "sha256": "5d8b811d1d6db24e75200de26987696b20c2622551d1976f3426dc94924ffa2f"
+          }
+        }
+      ],
       "source_url": "https://wiki.mysqil.com/esper-cycles",
-      "source_collapse_id": "cycle_6"
+      "source_collapse_id": "cycle_6",
+      "enhancement_heading": "角色强化被动"
     }
   ],
   "coverage": {
     "reaction_count": 8,
-    "enhancement_count": 23,
+    "enhancement_count": 30,
     "image_count": 26,
     "article_text_complete": true,
     "source_text_sha256": "03cfe9749aef76f8c4ef2101daab993161a8586e668fb79e5ab9bd8fc5341253",
@@ -617,6 +726,6 @@
       "20%"
     ],
     "tables": 0,
-    "local_enhancement_count": 3
+    "local_enhancement_count": 10
   }
 }

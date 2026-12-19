@@ -246,6 +246,40 @@ def import_item(item: dict, provenance: dict) -> dict:
     }
 
 
+def merge_catalog(existing: list[dict], imported: list[dict]) -> list[dict]:
+    """Refresh only matching, unreviewed Mysqil records and keep unrelated IDs."""
+    by_id = {}
+    names = {}
+    for group in (existing, imported):
+        seen = set()
+        for entry in group:
+            ident, name = entry["id"], entry["name"].strip().casefold()
+            if not ident or not name or ident in seen or names.get(name, ident) != ident:
+                raise ValueError(f"Duplicate or conflicting arc drive: {ident} / {entry['name']}")
+            seen.add(ident)
+            names[name] = ident
+            old = by_id.get(ident)
+            if old:
+                if old["name"].strip().casefold() != name:
+                    raise ValueError(f"Arc drive {ident} names disagree: {old['name']} / {entry['name']}")
+                source = old.get("source") or {}
+                if (source.get("site") != SOURCE or source.get("review_status") != "pending"
+                        or source.get("user_supplied_sources") or source.keys() - entry["source"].keys()
+                        or old.keys() - entry.keys()):
+                    print(f"KEEP {ident}: maintained arc drive or different source")
+                    continue
+                old_arrays = (old.get("stats") or {}).get("source_level_arrays") or {}
+                new_arrays = (entry.get("stats") or {}).get("source_level_arrays") or {}
+                if (any(old.get(key) and not entry.get(key) for key in ("description", "overview"))
+                        or any(len(old_arrays.get(key) or []) > len(new_arrays.get(key) or []) for key in ("attack", "secondary"))
+                        or any(len((old.get(key) or {}).get(field) or []) > len((entry.get(key) or {}).get(field) or [])
+                               for key, field in (("stats", "rows"), ("passive", "rank_descriptions"), ("passive", "rank_values")))):
+                    print(f"KEEP {ident}: source snapshot would remove existing arc drive data")
+                    continue
+            by_id[ident] = entry
+    return list(by_id.values())
+
+
 def main():
     roster_path = ROOT / "data/mysqil/weapons/roster.json"
     manifest = json.loads(roster_path.read_text(encoding="utf-8-sig"))
@@ -263,22 +297,26 @@ def main():
     if len(entries) != expected_count or any(not entry["image"]["local_path"] for entry in entries):
         raise ValueError("Catalog import incomplete: one or more entries has no local image.")
 
+    json_path = ROOT / "data/knowledge/encyclopedia/arc_drives.json"
+    existing = json.loads(json_path.read_text(encoding="utf-8-sig")) if json_path.exists() else {"items": []}
+    entries = merge_catalog(existing["items"], entries)
     output = {
+        **existing,
         "schema_version": 1,
         "id": "arc-drives",
         "name": "弧盘",
         "source_index": manifest["source_index"],
         "source": provenance,
-        "retrieved_at": manifest.get("retrieved_at"),
+        "retrieved_at": max(existing.get("retrieved_at") or "", manifest.get("retrieved_at") or "") or None,
         "count": len(entries),
         "items": entries,
     }
-    json_path = ROOT / "data/knowledge/encyclopedia/arc_drives.json"
     js_path = ROOT / "data/knowledge/encyclopedia/arc_drives.js"
     json_path.parent.mkdir(parents=True, exist_ok=True)
     serialized = json.dumps(output, ensure_ascii=False, indent=2) + "\n"
     json_path.write_text(serialized, encoding="utf-8", newline="")
-    js_path.write_text("window.arcDriveKnowledge = JSON.parse(" + json.dumps(serialized, ensure_ascii=False) + ");\n", encoding="utf-8", newline="")
+    compact = json.dumps(output, ensure_ascii=False, separators=(",", ":"))
+    js_path.write_text("window.arcDriveKnowledge = JSON.parse(" + json.dumps(compact, ensure_ascii=False) + ");\n", encoding="utf-8", newline="")
     effect_count = sum(bool(entry["passive"]["rank_descriptions"]) for entry in entries)
     stat_count = sum(bool(entry["stats"]["rows"]) for entry in entries)
     print(f"Imported {len(entries)} arc drives; {stat_count} have parsed stat rows; {effect_count} have rank effects.")

@@ -113,8 +113,10 @@ def prepare_public(app_version='1.0',app_revision=0) -> Path:
         raise RuntimeError("Public asset references are missing: " + json.dumps(missing[:15], ensure_ascii=False))
     (OUTPUT / "ABOUT.txt").write_text(
         f"可可助手 Windows 桌面版 v{app_version}\n"
-        "图鉴与异能环合资料：环世全鉴 https://wiki.mysqil.com/ 作者 Matsuzaka Yuki。\n"
-        "按 CC BY-NC-SA 4.0 使用、整理及共享：https://creativecommons.org/licenses/by-nc-sa/4.0/\n"
+        "环世全鉴 https://wiki.mysqil.com/ 的图鉴与异能环合资料由 Matsuzaka Yuki 整理。\n"
+        "仅该来源按 CC BY-NC-SA 4.0 共享 https://creativecommons.org/licenses/by-nc-sa/4.0/\n"
+        "新增角色、弧盘、环合强化和相关图片另参考 Everness https://everness.info/zh-Hans 。\n"
+        "部分技能和调弧倍率另参考异环信息站 https://www.ntestation.com/ 。各来源的授权范围独立。\n"
         "图鉴资料已整理为本地结构化记录，界面使用的图片随应用本地打包；原始页面快照不进入用户版。\n"
         "公共配置由Gitee发布服务更新，下载失败可使用完整本地配置。\n",
         encoding="utf-8")

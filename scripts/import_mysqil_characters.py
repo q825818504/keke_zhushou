@@ -112,9 +112,8 @@ def character_pages(offline=False):
         sitemap,_,_=get(item.text)
         for loc in ET.fromstring(sitemap).findall(".//s:loc",ns):
             path=urllib.parse.urlparse(loc.text or "").path.rstrip("/")
-            if path.startswith("/characters/") and path!="/characters":
-                slug=path.rsplit("/",1)[-1]
-                if re.fullmatch(r"[a-z0-9-]+",slug): pages[slug]=ORIGIN+path+"/"
+            match=re.fullmatch(r"/characters/([a-z0-9-]+)",path)
+            if match: pages[match[1]]=ORIGIN+path+"/"
     return sorted(pages.items())
 def image_type(path,slug):
     parts=PurePosixPath(urllib.parse.urlparse(path).path).parts
@@ -372,6 +371,23 @@ def write_manifest(kind,slug,url,timestamp,status,ctype,count=0):
     path=source_path(kind,slug); path.parent.mkdir(parents=True,exist_ok=True)
     value={"source":"mysqil","source_name":SOURCE,"source_url":url,"canonical_url":url,"fetched_at":timestamp,"http_status":status,"content_type":ctype,"raw_html":"raw/page.html","image_count":count,"source_license":LICENSE,"note":"社区维护的非官方来源快照；导入知识待人工核验。"}
     (path.parent/"manifest.json").write_text(json.dumps(value,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+def maintained_character(record):
+    source=record.get("provenance") or {}
+    return (source.get("source")!="mysqil" or source.get("user_supplied_sources")
+            or record.get("review_status")!="draft" or record.get("drive_layout_image")
+            or any(row.get("status")!="pending" for row in record.get("manual_review",[])))
+
+def loses_character_data(old,new):
+    if old.keys()-new.keys() or old["provenance"].keys()-new["provenance"].keys(): return True
+    for key in ("skills","awakenings","resonance","assets"):
+        if len(old.get(key) or [])>len(new[key]): return True
+    for key in ("basic","base_stats","cultivation","recommended","terminal","voice_actors"):
+        for field,value in (old.get(key) or {}).items():
+            incoming=(new.get(key) or {}).get(field)
+            if value and not incoming: return True
+            if isinstance(value,(list,dict)) and len(value)>len(incoming or []): return True
+    return False
+
 def main():
     import argparse
     cli=argparse.ArgumentParser(description=__doc__)
@@ -381,13 +397,30 @@ def main():
     args=cli.parse_args()
     if args.offline and args.refresh: cli.error("--offline cannot be combined with --refresh")
     pages=[(s,u) for s,u in character_pages(args.offline) if s!="zhenhong"]
+    if not pages or len({s for s,_ in pages})!=len(pages) or any(not re.fullmatch(r"[a-z0-9-]+",s) for s,_ in pages):
+        raise ValueError("Empty character roster or duplicate/invalid character ID")
+    directory=ROOT/"data"/"knowledge"/"characters"
+    existing={}; names={}
+    for path in directory.glob("*.json"):
+        record=json.loads(path.read_text(encoding="utf-8-sig"))
+        name=record["name"].strip().casefold()
+        if record["id"]!=path.stem or not name or name in names:
+            raise ValueError(f"Invalid character ID or duplicate name: {path}")
+        existing[path.stem]=record; names[name]=path.stem
     timestamp=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
     records=[]; equipment={"weapons":{},"cassettes":{}}
     for slug,url in pages:
+        if slug in existing and maintained_character(existing[slug]):
+            print(f"KEEP {slug}: maintained character or different source")
+            continue
         path=source_path("characters",slug)
         try:
             raw,status,ctype=save_page(url,path,args.refresh,args.offline)
             data,up=import_character(slug,raw,timestamp,args.skip_assets,args.refresh,args.offline)
+            name=data["name"].strip().casefold()
+            if not name or names.get(name,slug)!=slug or (slug in existing and existing[slug]["name"].strip().casefold()!=name):
+                raise ValueError(f"Conflicting character ID or name: {slug} / {data['name']}")
+            names[name]=slug
             for group,key in (("weapons","weapon"),("cassettes","cassette")):
                 item=data["recommended"].get(key)
                 if item and item.get("source_url"): equipment[group][item["id"]]=item["source_url"]
@@ -408,9 +441,15 @@ def main():
                 for data in records:
                     item=data["recommended"].get("cassette" if group=="cassettes" else "weapon")
                     if item and item["id"]==ident: data["manual_review"].append({"field":"recommended."+group,"value":"详情页下载失败","source_type":"import_validation","status":"pending"})
-    directory=ROOT/"data"/"knowledge"/"characters"; directory.mkdir(parents=True,exist_ok=True)
+    directory.mkdir(parents=True,exist_ok=True)
+    written=0
     for data in records:
+        slug=data["id"]
+        if slug in existing and loses_character_data(existing[slug],data):
+            print(f"KEEP {slug}: source snapshot would remove existing character data")
+            continue
         (directory/(data["id"]+".json")).write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+        written+=1
         resource=ROOT/"data"/"resources"/"characters"/data["id"]; resource.mkdir(parents=True,exist_ok=True)
         manifest={"resource_root":f"data/resources/characters/{data['id']}","entity_type":"character","entity_id":data["id"],"asset_count":len(data["assets"]),"source_snapshot":data["provenance"]["raw_snapshot"],"source_license":LICENSE,"updated_at":timestamp[:10]}
         (resource/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
@@ -420,6 +459,7 @@ def main():
         if data.get("id")!="zhenhong": all_data[data["id"]]=data
     (directory/"other_characters.js").write_text("window.characterKnowledge = Object.assign(window.characterKnowledge || {}, "+json.dumps(all_data,ensure_ascii=False,separators=(",",":"))+");\n",encoding="utf-8",newline="")
     attribution=ROOT/"data"/"mysqil"/"ATTRIBUTION.md"
-    attribution.write_text(f"# {SOURCE} source attribution\n\n- Source: [{SOURCE}]({ORIGIN}/)\n- Stated source license: {LICENSE}.\n- Character and linked equipment snapshots are stored under data/mysqil/.\n- Each imported record retains its source URL and a pending human-review entry.\n- Team recommendations remain in raw snapshots and are excluded from normalized knowledge.\n\nCheck license compatibility before redistributing imported descriptions or images, especially in commercial use.\n",encoding="utf-8",newline="")
-    print(f"SUMMARY characters={len(records)}/{len(pages)} weapons={len(equipment['weapons'])} cassettes={len(equipment['cassettes'])}")
+    if not attribution.exists():
+        attribution.write_text(f"# {SOURCE} source attribution\n\n- Source: [{SOURCE}]({ORIGIN}/)\n- Stated source license: {LICENSE}.\n- Character and linked equipment snapshots are stored under data/mysqil/.\n- Each imported record retains its source URL and a pending human-review entry.\n- Team recommendations remain in raw snapshots and are excluded from normalized knowledge.\n\nCheck license compatibility before redistributing imported descriptions or images, especially in commercial use.\n",encoding="utf-8",newline="")
+    print(f"SUMMARY characters={written}/{len(pages)} weapons={len(equipment['weapons'])} cassettes={len(equipment['cassettes'])}")
 if __name__=="__main__": main()

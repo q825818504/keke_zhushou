@@ -1,0 +1,9 @@
+{
+  "resource_root": "data/resources/characters/huili",
+  "entity_type": "character",
+  "entity_id": "huili",
+  "asset_count": 20,
+  "source_snapshot": "https://everness.info/zh-Hans/espers/1044",
+  "source_license": "未声明",
+  "updated_at": "2026-12-19"
+}

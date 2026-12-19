@@ -18,6 +18,8 @@ import webview
 import diagnostics
 
 APP_DATA = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "KekeAssistant"
+# Keep channel state separate while both clients retain the same user profile.
+UPDATE_DATA = APP_DATA / "updates" / "v2"
 BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 
@@ -150,7 +152,7 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
             relative = unquote(urlsplit(self.path).path).lstrip("/") or "index.html"
             if relative=='release/status':
                 from release_lifecycle import release_status
-                self.inventory_json(release_status(root,APP_DATA));return
+                self.inventory_json(release_status(root,UPDATE_DATA));return
             if relative=='diagnostics/recent':
                 self.inventory_json(diagnostics.recent()); return
             if ".." in Path(relative).parts or "\\" in relative:
@@ -257,7 +259,7 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
                 length=int(self.headers.get('Content-Length','0'))
                 if not 0<=length<=4096:self.send_error(400);return
                 self.rfile.read(length)
-                if path.endswith('acknowledge'):acknowledge(root,APP_DATA)
+                if path.endswith('acknowledge'):acknowledge(root,UPDATE_DATA)
                 elif not release_ready:
                     release_ready=True
                     threading.Thread(target=cleanup_versions,args=(sys.executable,getattr(sys,'frozen',False)),daemon=True,name='release-cleanup').start()

@@ -7,7 +7,7 @@ from inventory.service import InventoryService
 from inventory.account_uid_reader import read_uid as read_game_uid
 from vision.service import VisionService
 from native.components import ComponentManager
-from runtime import APP_DATA, BUNDLE, guarded, launch_window, public_server, single_instance, local_workspace
+from runtime import APP_DATA, UPDATE_DATA, BUNDLE, guarded, launch_window, public_server, single_instance, local_workspace
 
 SMOKE = """(() => {
  const checks = {};
@@ -52,9 +52,9 @@ def main():
         from update_protocol import atomic_json
         info=json.loads((BUNDLE/'release-info.json').read_text(encoding='utf-8'))
         report=Path(sys.argv[sys.argv.index('--startup-check')+1]).resolve()
-        if report.parent!=APP_DATA.resolve() or not report.name.startswith('startup-'):
+        if report.parent!=UPDATE_DATA.resolve() or not report.name.startswith('startup-'):
             raise ValueError('启动检查返回路径无效')
-        result=check_window(lambda progress: startup_check(info['version'],APP_DATA,info['public_key'],root,progress,current_revision=info.get('revision',0)))
+        result=check_window(lambda progress: startup_check(info['version'],UPDATE_DATA,info['public_key'],root,progress,current_revision=info.get('revision',0)))
         if result is not None:
             if 'config' in result: result['config']=str(result['config'])
             atomic_json(report,result)
@@ -65,7 +65,8 @@ def main():
         if not single_instance('可可助手','user'): return
         diagnostics.begin_session()
         from update_client import gate
-        result=gate(json.loads((BUNDLE/'release-info.json').read_text(encoding='utf-8')),root,APP_DATA)
+        UPDATE_DATA.mkdir(parents=True, exist_ok=True)
+        result=gate(json.loads((BUNDLE/'release-info.json').read_text(encoding='utf-8')),root,UPDATE_DATA)
         if result is None: return
         configuration=result['config']; startup_warning=result['warning']
     parser = argparse.ArgumentParser()

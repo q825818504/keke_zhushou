@@ -33,10 +33,11 @@ npm.cmd --prefix desktop ci
 ## 检查
 
 ```powershell
-node scripts/smoke_check_app.js                 # 已知红：Exe 缺专属图标（资料站无素材）
-node scripts/check_team_recommendations.js      # 已知红：纯辅助池编出主C
+node scripts/smoke_check_app.js
+node scripts/check_everness.cjs
+node scripts/check_team_recommendations.js
 node scripts/check_dual_team_recommendations.cjs
-node scripts/check_esper_cycles.js              # 已知红：强化被动 23 断言写死 20
+node scripts/check_esper_cycles.js
 node scripts/check_unified_save.js
 ```
 
@@ -46,17 +47,16 @@ Python 检查一律用 `.venv-ocr\Scripts\python.exe`（系统 3.13 缺 `mss`/`c
 
 程序与配置不发本仓：Gitee `Alime17/koko-assistant-update` 只维护 `README.md`、`channels/*.json`、`metadata/**` 与许可说明，二进制走发行附件。发布工具在 `keke-manage`。
 
-## 认证方式（不走账号登录）
+## GitHub 同步
 
-远端统一用令牌，不弹账号密码框：
+使用 Git Credential Manager 保存的 GitHub 账号。多账号环境可在单次命令中指定仓库所属账号。
 
 ```powershell
-git remote set-url origin https://x-access-token:<PAT>@github.com/q825818504/keke_zhushou.git
-git config credential.helper ""      # 禁止凭据管理器接管/弹窗
-$env:GIT_TERMINAL_PROMPT = "0"       # 认证失败即报错，不阻塞
+git -c credential.username=q825818504 fetch origin main
+git -c credential.username=q825818504 push origin main
 ```
 
-PAT 需要 `Contents: Read and write`，且本仓库要被勾进该 token 的 `Repository access`。令牌明文只存在于本机 `.git/config`，不要把带令牌的目录打包外发。
+保持远端 URL 不含令牌。Gitee 发布凭据和发行私钥由管理端在当前 Windows 账号下加密保存，不能写入源码或发行附件。
 
 ## 数据纪律
 
