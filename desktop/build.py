@@ -32,6 +32,16 @@ def build(target, dist=None, layout='onefile', app_version='1.0',app_revision=0,
             import requests  # noqa: F401
         except ImportError as error:
             raise RuntimeError("Admin EXE builds require requests from desktop/requirements.txt") from error
+    if target == "user":
+        required = ('cv2', 'numpy', 'mss', 'rapidocr_onnxruntime', 'onnxruntime')
+        missing = []
+        for module in required:
+            try:
+                __import__(module)
+            except ImportError:
+                missing.append(module)
+        if missing:
+            raise RuntimeError('用户端构建环境缺少依赖：' + ', '.join(missing) + '。请先安装 desktop/requirements-ocr.txt')
     directory = ROOT / "build/desktop"
     directory.mkdir(parents=True, exist_ok=True)
     icon = make_icon(directory)
