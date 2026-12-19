@@ -24,7 +24,8 @@ py -3.12 -m venv .venv-ocr
 .venv-ocr\Scripts\python.exe -m pip install -r desktop/requirements-ocr.txt
 npm.cmd --prefix desktop ci
 .venv-ocr\Scripts\python.exe scripts/prepare_vision_models.py     # OCR 权重，不进 Git
-.venv-ocr\Scripts\python.exe scripts/prepare_native_components.py # 第三方 Core/DLL，不进 Git
+# 使用 NTE-tools/NTE-Drive-Calculator 的 2.4.0 源码目录，保留发布时的原始字节
+.venv-ocr\Scripts\python.exe scripts/prepare_native_components.py "D:\NTE-Drive-Calculator-2.4.0"
 
 # 构建
 .venv-ocr\Scripts\python.exe desktop/build.py user --dist-dir dist/windows/final

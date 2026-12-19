@@ -2,6 +2,8 @@
 window.KekeVision = (() => {
   const esc=value=>String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const methods={native:'DLL 原生读取',offline:'截图识别 / 文件夹导入',mouse:'鼠标全量扫描',new:'NEW 增量扫描',gamepad:'手柄全量扫描'};
+  const nativeTones={success:'success',partial:'warning',error:'error',cancelled:'warning'};
+  const nativeDomains={equipment:'装备库存',characters:'角色养成',items:'物品材料',team:'当前队伍',environment:'当前环境'};
   const stateTone=text=>{
     const value=String(text||'');
     if(/失败0(?:张|个)|未发现新增|本批次未保存/.test(value))return 'success';
@@ -71,7 +73,7 @@ window.KekeVision = (() => {
       else if(status?.batch && status.batch.account===account && (!batch || batch.id===status.batch.id))batch=status.batch;
       if(status&&!status.job.running)history=await api('history?account='+encodeURIComponent(account));
       const focused=document.activeElement,panel=root();
-      const editing=!equipmentWasRunning && !nativeStatus?.equipment_job?.running && !status?.job.running && !nativeStatus?.job.running && panel?.contains(focused) && focused.matches('input,select,button');
+      const editing=!equipmentWasRunning && !nativeReadWasRunning && !nativeStatus?.equipment_job?.running && !status?.job.running && !nativeStatus?.job.running && panel?.contains(focused) && focused.matches('input,select,button');
       if(!editing)paint();
       clearTimeout(timer);if(status?.job.running || nativeStatus?.job.running || nativeStatus?.equipment_job?.running)timer=setTimeout(refresh,1000);
       if((equipmentWasRunning && !nativeStatus?.equipment_job?.running) || (nativeReadWasRunning && !nativeStatus?.job?.running))
@@ -94,16 +96,19 @@ window.KekeVision = (() => {
     return nativeStatus;
   }
   function nativePane(){
-    const running=!!nativeStatus?.job.running,c=nativeStatus?.components;
+    const job=nativeStatus?.job,running=!!job?.running,c=nativeStatus?.components;
+    const tone=message?undefined:running?'working':nativeTones[job?.outcome];
+    const failures=message || running?[]:Object.entries(job?.domains || {}).filter(([,result])=>result.state==='error');
     const endpointLabel=c?.endpoint_scan_state==='error'?'枚举失败':c?.endpoint_scan_state==='unsupported'?'不支持':c?.endpoint_present?'已发现':'未发现';
     const endpointTone=c?.endpoint_scan_state==='error'?'error':c?.endpoint_present?'success':'warning';
-    const moduleBadge=(label,state)=>stateBadge(label+' · '+(state==='loaded'?'当前目录已加载':state==='not_loaded'?'当前目录未加载':'无法核对'),state==='loaded'?'success':state==='not_loaded'?'warning':'info');
-    return `<section class="inventory-connect"><div class="inventory-native-head"><h2>DLL 原生读取</h2><label class="inventory-risk-toggle"><input id="nativeRiskMode" type="checkbox" role="switch" ${isRiskModeEnabled()?'checked':''} ${running || nativeStatus?.native_operation || nativeStatus?.equipment_job?.running || !riskAcknowledged || !nativeStatus?'disabled':''}>启用风险模式</label></div><p>读取装备、角色养成、物品材料、当前队伍与环境，结果保存到背包数据。</p><p id="nativeRiskModeHint">${isRiskModeEnabled()?'风险模式已启用，仅本次程序运行有效。':'风险模式默认关闭。启用后才可部署组件或使用 DLL 读取。'}</p>
-      <div class="inventory-actions"><button class="primary-button" data-native="start" ${running || !nativeStatus || !isRiskModeEnabled()?'disabled':''}>${running?'读取中…':'读取所有数据'}</button>${running?'<button class="ghost-button" data-native="cancel">取消读取</button>':''}${statusNotice(message || nativeStatus?.job.message || '正在连接桌面服务…')}</div>
+    const moduleBadge=(label,state,missing='当前目录未加载')=>stateBadge(label+' · '+(state==='loaded'?'当前目录已加载':state==='not_loaded'?missing:'无法核对'),state==='loaded'?'success':state==='not_loaded'?'warning':'info');
+    return `<section class="inventory-connect"><div class="inventory-native-head"><h2>DLL 原生读取</h2><label class="inventory-risk-toggle"><input id="nativeRiskMode" type="checkbox" role="switch" ${isRiskModeEnabled()?'checked':''} ${running || nativeStatus?.native_operation || nativeStatus?.equipment_job?.running || !riskAcknowledged || !nativeStatus?'disabled':''}>启用风险模式</label></div><p>${c?.core_version?'内置 Core '+esc(c.core_version)+'。':''}读取装备、角色养成、物品材料、当前队伍与环境，结果保存到背包数据。</p><p id="nativeRiskModeHint">${isRiskModeEnabled()?'风险模式已启用，仅本次程序运行有效。':'风险模式默认关闭。启用后才可部署组件或使用 DLL 读取。'}</p>
+      <div class="inventory-actions"><button class="primary-button" data-native="start" ${running || !nativeStatus || !isRiskModeEnabled()?'disabled':''}>${running?'读取中…':'读取所有数据'}</button>${running?'<button class="ghost-button" data-native="cancel">取消读取</button>':''}${statusNotice(message || job?.message || '正在连接桌面服务…',tone)}</div>
+      ${failures.length?`<details id="nativeReadFailures" class="inventory-metadata"><summary>查看失败原因（${failures.length} 类）</summary><pre>${failures.map(([kind,result])=>esc(nativeDomains[kind] || kind)+' · '+esc(result.error || '未提供具体原因')).join('\n')}</pre></details>`:''}
       <div id="readComponents" class="inventory-component-setup"><h3>环境检测与组件部署</h3><p>首次使用：退出游戏 → 检测环境 → 部署组件 → 通过原游戏启动器启动并登录 → 读取数据。</p>
       <label>游戏程序目录（HTGame.exe所在文件夹）<input class="vision-storage-path" id="readGameDirectory" value="${esc(directoryDraft ?? c?.game_directory)}" placeholder="可从正在运行的游戏自动检测" ${running?'disabled':''}></label>
       <div class="inventory-actions"><button class="ghost-button" data-native="check" ${running || !nativeStatus?'disabled':''}>检测环境</button><button class="ghost-button" data-native="deploy" ${running || !nativeStatus || !isRiskModeEnabled()?'disabled':''}>一键部署组件</button><button class="ghost-button" data-native="remove" ${running || !nativeStatus?'disabled':''}>移除助手部署的组件</button></div>${statusNotice(c?.message || '检测后显示组件与游戏连接情况。',c?stateTone(c.message):'info')}
-      ${c?.files?`<div class="inventory-state-list" aria-label="组件环境状态">${stateBadge('内置组件 · '+(c.bundle_ready?'校验通过':'不完整'),c.bundle_ready?'success':'error')}${stateBadge('游戏部署 · '+(c.deployment_ready?'文件匹配':'尚未完整匹配'),c.deployment_ready?'success':'warning')}${stateBadge('游戏进程 · '+(c.game_running?'运行中':'未运行'),c.game_running?'success':'info')}${stateBadge('游戏路径 · '+(c.game_path_matches_process===true?'一致':c.game_path_matches_process===false?'不一致':'无法核对'),c.game_path_matches_process===true?'success':c.game_path_matches_process===false?'warning':'info')}${moduleBadge('组件宿主',c.modules?.host_state)}${moduleBadge('采集插件',c.modules?.capture_state)}${stateBadge('原生端点 · '+endpointLabel,endpointTone)}${(c.runtime_libraries||[]).map(row=>stateBadge('VC++ · '+row.file+(row.present?' 已安装':' 缺少'),row.present?'success':'error')).join('')}</div><details id="componentFileAudit" class="inventory-metadata" ${componentFilesOpen?'open':''}><summary>组件文件核对明细</summary><ul class="inventory-component-files">${c.files.map(row=>`<li><span>${esc(row.file)}</span>${stateBadge(({current:'匹配',missing:'未部署',conflict:'不同文件，保留'}[row.state]||row.state),row.state==='current'?'success':row.state==='missing'?'warning':'warning')}</li>`).join('')}</ul></details>${c.issues?.length?statusNotice(c.issues.join('；')):''}`:''}
+      ${c?.files?`<div class="inventory-state-list" aria-label="组件环境状态">${stateBadge('内置组件 · '+(c.bundle_ready?'校验通过':'不完整'),c.bundle_ready?'success':'error')}${stateBadge('游戏部署 · '+(c.deployment_ready?'文件匹配':'尚未完整匹配'),c.deployment_ready?'success':'warning')}${stateBadge('游戏进程 · '+(c.game_running?'运行中':'未运行'),c.game_running?'success':'info')}${stateBadge('游戏路径 · '+(c.game_path_matches_process===true?'一致':c.game_path_matches_process===false?'不一致':'无法核对'),c.game_path_matches_process===true?'success':c.game_path_matches_process===false?'warning':'info')}${moduleBadge('组件宿主',c.modules?.host_state)}${moduleBadge('采集插件',c.modules?.capture_state,'未检测到')}${stateBadge('原生端点 · '+endpointLabel,endpointTone)}${(c.runtime_libraries||[]).map(row=>stateBadge('VC++ · '+row.file+(row.present?' 已安装':' 缺少'),row.present?'success':'error')).join('')}</div><details id="componentFileAudit" class="inventory-metadata" ${componentFilesOpen?'open':''}><summary>组件文件核对明细</summary><ul class="inventory-component-files">${c.files.map(row=>`<li><span>${esc(row.file)}</span>${stateBadge(({current:'匹配',missing:'未部署',conflict:'不同文件，保留'}[row.state]||row.state),row.state==='current'?'success':row.state==='missing'?'warning':'warning')}</li>`).join('')}</ul></details>${c.issues?.length?statusNotice(c.issues.join('；')):''}`:''}
       <p>运行组件已内置。检测缺少 VC++ x64 运行库时，可安装 <a href="https://aka.ms/vc14/vc_redist.x64.exe" target="_blank" rel="noopener">Microsoft官方运行库</a> 后重新检测。</p></div></section>`;
   }
   function visionPane(){

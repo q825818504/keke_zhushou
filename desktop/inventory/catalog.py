@@ -30,4 +30,12 @@ def display_names(root, kind, rows):
                         names[str(identity)] = name
     except sqlite3.Error:
         return {}
+    if kind == 'characters':
+        # The helper can know a display name before the upstream database does.
+        # Only fill identities already observed in this snapshot.
+        from .equipment_layout import CATALOG
+        for identity in identities:
+            name = CATALOG['characters'].get(identity, {}).get('name')
+            if name:
+                names.setdefault(identity, name)
     return names

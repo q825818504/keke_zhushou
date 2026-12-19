@@ -9,7 +9,7 @@ import subprocess
 import time
 import diagnostics
 from . import Observation, SessionChanged
-from ..core import Core
+from ..core import Core, CoreRpcError
 from ..catalog import display_names
 from ..snapshot import DOMAINS, read_snapshot
 from ..contract import CONTRACT_VERSION, validate_domain
@@ -119,15 +119,15 @@ def normalize_snapshot(kind, raw):
     return validate_domain(kind,value)
 
 
-def recover_elyms_profile(snapshot):
-    """Project observed Elyms fields when the pinned Core lacks her catalog identity."""
+def recover_profile(snapshot, character_id):
+    """Use only an unambiguous permanent card when Core omits a known character."""
     if snapshot['header'].get('collectionScope') != 'CARD_not_temporary_excludes_FINAL_TOWER_CHARACTER_and_trial':
         return False
-    if any(row.get('character_id') == 1090 for row in snapshot['rows']):
+    if any(row.get('character_id') == character_id for row in snapshot['rows']):
         return False
     matches = [
         row for page in snapshot['pages'] for row in (page.get('rawRecords') or [])
-        if isinstance(row, dict) and row.get('ItemID') in (1090, '1090')
+        if isinstance(row, dict) and str(row.get('ItemID')) == str(character_id)
     ]
     if len(matches) != 1:
         return False
@@ -136,7 +136,7 @@ def recover_elyms_profile(snapshot):
             or row.get('bIsTemporary') is not False
             or row.get('duplicateObjectObserved') is not False or row.get('duplicateUidObserved') is not False):
         return False
-    profile = {'character_id': 1090}
+    profile = {'character_id': character_id}
     for source, target, low, high in (
         ('CharacterLevel', 'character_level', 1, 80),
         ('BreakthroughLevel', 'breakthrough_stage', 0, 6),
@@ -158,6 +158,7 @@ class NteAdapter:
         self.pid_reader=pid_reader
         self.core=None
         self.provider=None
+        self.expected_core_version=None
 
     def prepare(self,folder):
         selected = Path(folder).expanduser().resolve()
@@ -181,7 +182,8 @@ class NteAdapter:
         actual_core_hash=core_digest(executable)
         if actual_core_hash!=expected['core_sha256']:
             diagnostics.event('原生Core文件校验失败',path=str(executable),expected_sha256=expected['core_sha256'],actual_sha256=actual_core_hash)
-            raise ValueError('Core不是已适配的公开版本（0.4.4）；请使用说明中的固定版本组件')
+            raise ValueError(f"Core 校验失败，请使用已适配的 {expected['core_version']} 版组件。")
+        self.expected_core_version=expected['core_version']
         self.root=root
         self.executable=executable
         diagnostics.event('原生Core文件校验通过',path=str(executable),sha256=actual_core_hash)
@@ -190,14 +192,53 @@ class NteAdapter:
         check()
         self.pid=self.pid_reader()
         diagnostics.event('原生Core连接开始',pid=self.pid,core_path=str(self.executable))
-        try:self.core=self.factory(self.executable,self.pid,self.root/'data')
+        try:
+            core=self.factory(self.executable,self.pid,self.root/'data')
+            if self.expected_core_version and core.hello.get('core_version') != self.expected_core_version:
+                core.close()
+                raise ValueError(f'原生 Core 握手版本与已校验的 {self.expected_core_version} 版组件不一致。')
+            self.core=core
         except Exception as error:
             diagnostics.event('原生Core握手失败',pid=self.pid,error_type=type(error).__name__,error=str(error)[:1200],
                 stderr_tail=' / '.join(getattr(getattr(error,'__cause__',None),'stderr_tail',[]) or []))
             raise
-        diagnostics.event('原生Core握手成功',pid=self.pid,protocol_version=self.core.hello.get('protocol_version'),
+        diagnostics.event('原生Core握手成功',pid=self.pid,core_version=self.core.hello.get('core_version'),
+            protocol_version=self.core.hello.get('protocol_version'),
             capabilities=self.core.hello.get('capabilities',[]))
         check()
+
+    def read_for_sync(self, kind, check, previous, wait):
+        """Retry only user-initiated reads. Equipment operations have their own deadlines."""
+        for attempt in range(2):
+            try:
+                return self.read(kind, check, previous)
+            except CoreRpcError as error:
+                if error.code != -32001 or str(error) != 'not_ready':
+                    raise
+                if attempt == 0:
+                    wait(.6)
+                    continue
+                reason = self._not_ready_reason(kind, check)
+                diagnostics.event('原生快照重试后仍未就绪', domain=kind, reason=reason)
+                if reason == 'object_domain_not_ready':
+                    raise ValueError('采集组件未能获取游戏对象（object_domain_not_ready）。若角色已可自由活动，可先用截图识别装备。') from error
+                raise ValueError('游戏数据尚未就绪（not_ready）。请等场景加载完成后重试。') from error
+
+    def _not_ready_reason(self, kind, check):
+        # Do not log raw status. It can contain character references.
+        try:
+            status = self.core.call('native.snapshot.status', {}, check, timeout=1)
+            rows = [row for row in status.get('domains', []) if isinstance(row, dict)
+                    and row.get('domain') == DOMAINS[kind][0]]
+        except Exception as error:
+            check()
+            diagnostics.event('快照状态查询失败', domain=kind, error_type=type(error).__name__)
+            return 'not_ready'
+        if (len(rows) == 1 and rows[0].get('state') == 'not_ready'
+                and isinstance(rows[0].get('missing'), list)
+                and 'object_domain_not_ready' in rows[0]['missing']):
+            return 'object_domain_not_ready'
+        return 'not_ready'
 
     def read(self,kind,check,previous=None):
         started=time.perf_counter()
@@ -215,10 +256,12 @@ class NteAdapter:
             diagnostics.event('原生读取期间游戏进程变化',expected_pid=self.pid,actual_pid=current_pid,domain=kind)
             raise SessionChanged('游戏进程已变化，停止本次同步')
         snapshot['saved_at']=datetime.now(timezone.utc).isoformat()
-        recovered = kind == 'characters' and recover_elyms_profile(snapshot)
+        snapshot['core_version']=self.core.hello.get('core_version')
+        if kind == 'characters':
+            # Core 0.4.8 ships a November catalog without the two 1.6 characters.
+            for character_id in (1090, 1078, 1044):
+                recover_profile(snapshot, character_id)
         snapshot['display_names']=display_names(self.root,kind,snapshot['rows'])
-        if recovered:
-            snapshot['display_names']['1090'] = '曳尔沐'
         if kind=='characters':
             snapshot['observed_profiles']=merge_profiles((previous or {}).get('observed_profiles',[]),snapshot['rows'],snapshot['saved_at'])
         diagnostics.event('原生快照读取成功',pid=self.pid,domain=kind,row_count=len(snapshot.get('rows',[])),

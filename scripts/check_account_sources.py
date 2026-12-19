@@ -25,7 +25,87 @@ class AccountSourcesTests(unittest.TestCase):
             files[name]=hashlib.sha256(path.read_bytes()).hexdigest()
         identity={'files':files,'roles':{'core':'nte-core.exe'},'layout':'native-plugins-v3','core_version':'0.4.4','deployment':names[1:]}
         game=root/'game';game.mkdir();(game/'HTGame.exe').write_bytes(b'fixture never executed')
-        return ComponentManager(root/'manager',bundle=bundle,process_reader=running,identity=identity),game
+        return ComponentManager(root/'manager',bundle=bundle,process_reader=running,identity=identity,pipe_reader=lambda:[]),game
+
+    def upgraded_manager(self, root):
+        manager,game=self.manager(root)
+        manager.deploy(str(game))
+        identity=manager.identity
+        old={name:identity['files'][name] for name in identity['deployment']}
+        identity['previous_deployments']=[old]
+        identity['core_version']='0.4.8'
+        identity['deployment'].append('plugins/extra.dll')
+        for name in identity['deployment']:
+            content=('updated:'+name).encode()
+            (manager.bundle/name).write_bytes(content)
+            identity['files'][name]=hashlib.sha256(content).hexdigest()
+        return manager,game,old
+
+    def test_previous_deployment_requires_explicit_removal_before_upgrade(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manager,game,old=self.upgraded_manager(Path(tmp))
+            manager.process_reader=lambda:[{'path':str(game/'HTGame.exe')}]
+            result=manager.inspect(str(game))
+            self.assertFalse(result['deployment_ready'])
+            self.assertIn('移除助手部署的组件',result['message'])
+            self.assertIn('一键部署组件',result['message'])
+            with self.assertRaisesRegex(ValueError,'退出游戏'):manager.remove(str(game))
+            with self.assertRaisesRegex(ValueError,'移除助手部署的组件'):manager.deploy(str(game))
+            manager.process_reader=lambda:[]
+            with self.assertRaisesRegex(ValueError,'移除助手部署的组件'):manager.deploy(str(game))
+            self.assertFalse((game/'plugins/extra.dll').exists())
+            self.assertTrue(all(hashlib.sha256((game/name).read_bytes()).hexdigest()==expected
+                                for name,expected in old.items()))
+            extra=game/'plugins/other.dll';extra.write_bytes(b'unrelated')
+            manager.remove(str(game))
+            self.assertTrue(all(not (game/name).exists() for name in old))
+            self.assertEqual(extra.read_bytes(),b'unrelated')
+            self.assertTrue(manager.deploy(str(game))['deployment_ready'])
+            self.assertEqual((game/'d3d12.dll').read_bytes(),b'updated:d3d12.dll')
+            manager.remove(str(game))
+            self.assertEqual(extra.read_bytes(),b'unrelated')
+
+    def test_previous_deployment_rejects_unmanaged_or_modified_components(self):
+        for mode in ('absent','wrong_path','wrong_layout','unknown','partial','mixed','mixed_previous','modified'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                manager,game,old=self.upgraded_manager(Path(tmp))
+                ledger=manager._ledger(game)
+                record=json.loads(ledger.read_text(encoding='utf-8'))
+                name='plugins/NTE_PluginUser.dll.sig'
+                if mode=='wrong_path':record['directory']=str(game.parent)
+                if mode=='wrong_layout':record['layout']='other'
+                if mode=='unknown':record['created']['HTGame.exe']=hashlib.sha256((game/'HTGame.exe').read_bytes()).hexdigest()
+                if mode=='partial':record['created'].pop(name)
+                if mode=='mixed':
+                    record['created'][name]=manager.identity['files'][name]
+                    (game/name).write_bytes((manager.bundle/name).read_bytes())
+                if mode=='mixed_previous':
+                    other={item:hashlib.sha256(('earlier:'+item).encode()).hexdigest() for item in old}
+                    manager.identity['previous_deployments'].append(other)
+                    record['created'][name]=other[name]
+                    (game/name).write_bytes(('earlier:'+name).encode())
+                if mode=='modified':(game/name).write_bytes(b'changed')
+                if mode=='absent':ledger.unlink()
+                else:ledger.write_text(json.dumps(record),encoding='utf-8')
+                before={item:(game/item).read_bytes() for item in [*old,'HTGame.exe']}
+                self.assertNotIn('移除助手部署的组件',manager.inspect(str(game))['message'])
+                with self.assertRaises(ValueError):manager.deploy(str(game))
+                with self.assertRaises(ValueError):manager.remove(str(game))
+                self.assertEqual(before,{item:(game/item).read_bytes() for item in before})
+
+    def test_interrupted_previous_removal_resumes_without_touching_replaced_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manager,game,old=self.upgraded_manager(Path(tmp))
+            states=iter([[],[],[{'pid':123}]])
+            manager.process_reader=lambda:next(states)
+            with self.assertRaisesRegex(ValueError,'移除期间启动'):manager.remove(str(game))
+            self.assertFalse((game/'d3d12.dll').exists())
+            (game/'d3d12.dll').write_bytes(b'other-mod')
+            manager.process_reader=lambda:[]
+            manager.remove(str(game))
+            self.assertEqual((game/'d3d12.dll').read_bytes(),b'other-mod')
+            self.assertTrue(all(not (game/name).exists() for name in old if name!='d3d12.dll'))
+            with self.assertRaises(ValueError):manager.deploy(str(game))
 
     def test_pinned_bundle_rejects_tampering(self):
         with tempfile.TemporaryDirectory() as tmp:

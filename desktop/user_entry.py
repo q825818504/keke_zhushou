@@ -77,15 +77,18 @@ def main():
     args = parser.parse_args()
     if args.native_self_test:
         import subprocess, tempfile, traceback
+        from inventory.adapters.nte import NteAdapter
         manager=ComponentManager(APP_DATA / 'native-components')
         try:
-            bundle=manager.component_root()
+            adapter=NteAdapter()
+            adapter.prepare(manager.component_root())
             with tempfile.TemporaryDirectory(prefix='keke-core-check-') as directory:
-                process=subprocess.run([str(bundle/'nte-core.exe'),'version','--json'],cwd=directory,capture_output=True,text=True,encoding='utf-8',timeout=10,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                process=subprocess.run([str(adapter.executable),'version','--json'],cwd=directory,capture_output=True,text=True,encoding='utf-8',timeout=10,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             if process.returncode:raise RuntimeError(process.stderr or 'Core startup failed')
             version=json.loads(process.stdout)
-            result={'ok':version.get('core_version')=='0.4.4','version':version,'verified_files':len(manager.identity['files']),
-                    'bundled_core':str(bundle/'nte-core.exe'),'external_calculator_required':False,'empty_working_directory':True}
+            matched=version.get('core_version')==adapter.expected_core_version==manager.identity['core_version']
+            result={'ok':matched and version.get('protocol_version')==1,'version':version,'verified_files':len(manager.identity['files']),
+                    'bundled_core':str(adapter.executable),'external_calculator_required':False,'empty_working_directory':True}
         except Exception:result={'ok':False,'error':traceback.format_exc()}
         Path(args.native_self_test).write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
         return

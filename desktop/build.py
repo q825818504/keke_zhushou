@@ -95,6 +95,20 @@ def build(target, dist=None, layout='onefile', app_version='1.0',app_revision=0,
     if target == "user":
         from PyInstaller.archive.readers import CArchiveReader
         archive = CArchiveReader(str(exe))
+        identity_path = ROOT / "desktop/native/component-identity.json"
+        identity_entry = next((entry for entry in archive.toc
+                               if entry.replace("\\", "/") == "native/component-identity.json"), None)
+        if identity_entry is None:
+            raise RuntimeError("Native component identity is missing from the user EXE")
+        try:
+            embedded_identity = json.loads(archive.extract(identity_entry).decode("utf-8"))
+            source_identity = json.loads(identity_path.read_text(encoding="utf-8"))
+        except (UnicodeError, OSError, ValueError) as error:
+            raise RuntimeError("Native component identity cannot be read from the user EXE") from error
+        if embedded_identity != source_identity:
+            raise RuntimeError("Native component identity in the user EXE differs from the source")
+        if not embedded_identity.get("previous_deployments"):
+            raise RuntimeError("Native component identity has no historical deployment map")
         modules = archive.open_embedded_archive("PYZ.pyz").toc
         forbidden = {"admin_server", "admin_entry", "build_character_overrides_bundle", "build_team_templates_bundle",
                      'release_publish','release_credentials','build_release'}

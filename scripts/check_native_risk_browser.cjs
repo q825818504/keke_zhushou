@@ -16,6 +16,66 @@ function fixture(){
   return {process,ready};
 }
 
+async function checkNativeOutcomes(page){
+  const base=await (await page.request.get(new URL('/inventory/status',page.url()).href)).json();
+  const components={...base.components,modules:{host_state:'loaded',capture_state:'not_loaded'},endpoint_present:true};
+  const failed={state:'error',error:'未返回快照 <b>测试</b> & 详情'};
+  let job={running:true,message:'已保存 1 类，继续读取',domains:{items:failed}};
+  const respond=route=>route.fulfill({json:{...base,components,job}});
+  await page.route('**/inventory/start',respond);
+  await page.route('**/inventory/status',respond);
+  const start=page.locator('[data-native="start"]');
+  const details=page.locator('#nativeReadFailures');
+  async function expectNotice(text,tone){
+    await page.waitForFunction(expected=>document.querySelector('#userVisionRoute .inventory-actions [role="status"]')?.textContent===expected,text);
+    assert.equal(await page.locator('#userVisionRoute .inventory-actions [role="status"]').getAttribute('data-tone'),tone);
+  }
+  await start.click();
+  await expectNotice(job.message,'working');
+  assert.equal(await details.count(),0);
+  job={running:false,outcome:'error',account:'默认账号',message:'读取失败，未保存新数据。采集组件未能获取游戏对象（object_domain_not_ready）',domains:{
+    equipment:failed,characters:failed,items:failed,team:failed,environment:failed
+  }};
+  await expectNotice(job.message,'error');
+  assert.ok((await page.locator('#userVisionRoute').textContent()).includes('内置 Core '+base.components.core_version));
+  assert.match(await page.locator('#readComponents').textContent(),/采集插件 · 未检测到/);
+  assert.equal(await details.locator('pre').isVisible(),false);
+  await details.locator('summary').click();
+  assert.equal(await details.locator('pre').isVisible(),true);
+  assert.equal(await details.locator('b').count(),0);
+  for(const label of ['装备库存','角色养成','物品材料','当前队伍','当前环境']){
+    assert.ok((await details.textContent()).includes(label+' · '+failed.error));
+  }
+  await page.locator('[data-user-route="role-build-plus"]').click();
+  await page.waitForFunction(text=>document.querySelector('.rb-global-notice')?.textContent===text,job.message);
+  await page.locator('[data-user-route="inventory"]').click();
+  const summary=page.locator('#userInventoryRoute .inventory-summary-state').first();
+  await page.waitForFunction(text=>document.querySelector('.inventory-summary-state')?.textContent===text,failed.error);
+  await page.locator('#inventorySource').selectOption('ocr:'+'1'.repeat(24));
+  await page.waitForFunction(()=>document.querySelector('.inventory-summary-state')?.textContent.startsWith('OCR'));
+  assert.equal(await summary.getAttribute('data-tone'),'success');
+  await page.locator('#inventoryAccountSelect').selectOption('自主格式测试');
+  await page.waitForFunction(()=>document.querySelector('.inventory-summary-state')?.textContent.startsWith('已保存'));
+  assert.equal(await summary.getAttribute('data-tone'),'success');
+  await page.locator('[data-user-route="vision"]').click();
+  await page.locator('[data-native="deploy"]').click();
+  await expectNotice('测试部署完成（未调用游戏组件）','success');
+  assert.equal(await details.count(),0);
+  const saved={state:'saved',count:3};
+  for(const [outcome,message,domains,tone] of [
+    ['partial','已保存 1 类，1 类读取失败',{equipment:saved,items:failed},'warning'],
+    ['cancelled','读取已取消，已保存的数据已保留',{equipment:saved},'warning'],
+    ['success','库存更新完毕',{equipment:saved},'success']
+  ]){
+    job={running:false,outcome,message,domains};
+    await start.click();
+    await expectNotice(message,tone);
+    assert.equal(await details.count(),outcome==='partial'?1:0);
+  }
+  await page.unroute('**/inventory/start',respond);
+  await page.unroute('**/inventory/status',respond);
+}
+
 (async()=>{
   let browser;const servers=[];
   try{
@@ -80,6 +140,7 @@ function fixture(){
     assert.equal(reads,2);
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent('keke-inventory-synced')));
     await page.locator('[data-user-route="vision"]').click();assert.equal(await dialog.count(),0);
+    await checkNativeOutcomes(page);
     await page.locator('#nativeRiskMode').uncheck();
     await page.waitForFunction(()=>document.querySelector('[data-native="start"]').disabled);
     assert.deepEqual(await risk(),{acknowledged:true,enabled:false});
@@ -96,7 +157,7 @@ function fixture(){
     await dialog.waitFor({state:'visible'});
     assert.deepEqual(await risk(),{acknowledged:false,enabled:false});
     assert.deepEqual(errors,[]);
-    console.log('Native risk gate passed: one-button notice, Escape blocked, default off, explicit opt-in, both read entries and deployment gated, HTTP bypass rejected, OCR available, application-session reset.');
+    console.log('Native checks passed for risk controls, both read entries, deployment, read outcomes, escaped failure details, OCR access and application-session reset.');
   }finally{
     if(browser)await browser.close();
     for(const server of servers)server.process.kill();

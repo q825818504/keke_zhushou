@@ -261,7 +261,7 @@ class EquipmentService:
             row['board'] = CATALOG['characters'].get(str(row['character_id']), {}).get('cells')
         return {'ready': True, 'account': account.strip(), 'account_uid': profile['uid'], 'saved_at': raw.get('saved_at'),
                 'characters': characters, 'items': items, 'selection_id': selection_id,
-                'equipment_count': len(state['items']), 'core_version': '0.4.4',
+                'equipment_count': len(state['items']), 'core_version': raw.get('core_version'),
                 'saved_plans': equipment_plans.list_plans(self.inventory.directory, account.strip(), state, self.selection)}
 
     def save_build_plan(self, account, selection_id, character_id, core, modules, exclude_others, complete):

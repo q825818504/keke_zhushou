@@ -84,7 +84,8 @@ window.KekeInventory = (() => {
       <div class="inventory-actions"><button class="ghost-button" data-inventory="load" ${!status?'disabled':''}>查看此账号</button><button class="primary-button" data-inventory="read">读取新数据</button>${ocrBatch?'<button class="ghost-button" data-inventory="diagnostics">查看扫描诊断 / 重试</button>':''}<span class="inventory-status" data-tone="${message?stateTone(message):'info'}" role="status" aria-live="polite" aria-atomic="true"><span class="inventory-status-icon" aria-hidden="true"></span>${escape(message || '原生库存与扫描结果按账号保存，可切换查看。')}</span></div>
       <p class="inventory-hint">同一标签的 DLL 原生读取更新上次原生快照；截图与扫描每次独立保存，不覆盖旧批次。增量、离线和中断扫描显示已识别数量。未观察到的装备状态保持未知；角色、材料、队伍和环境显示各自保存的快照。</p></section>
       <div class="inventory-summaries">${summaries.map(item => {
-        const data = snapshot.inventory?.[item.kind], job = status?.job?.domains?.[item.kind];
+        const data = snapshot.inventory?.[item.kind];
+        const job = status?.job?.account===account && !ocrBatch ? status.job.domains?.[item.kind] : null;
         const state = (data?.source?.adapter==='ocr-scan-v1'?'OCR · ':'') + (job?.state==='error' ? job.error : job?.state==='reading' ? '正在读取' : data ? '已保存 · ' + new Date(data.saved_at).toLocaleString() : '尚无数据');
         const selected = active===item.kind && equipmentFilter===item.filter;
         const tone=job?.state==='error'?'error':job?.state==='reading'?'working':data?'success':'info';

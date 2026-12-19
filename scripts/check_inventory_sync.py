@@ -11,10 +11,10 @@ import unittest
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'desktop'))
-from inventory.core import Core
+from inventory.core import Core, CoreRpcError
 from inventory.snapshot import read_snapshot, DOMAINS
 from inventory.service import InventoryService, Cancelled
-from inventory.adapters.nte import NteAdapter, merge_profiles, normalize_snapshot
+from inventory.adapters.nte import NteAdapter, merge_profiles, normalize_snapshot, recover_profile
 from inventory.adapters import Observation
 from inventory.contract import migrate_document, validate_domain
 from inventory.catalog import display_names
@@ -66,6 +66,27 @@ class FakeCore:
 
     def close(self): self.closed=True
 
+
+class NotReadyCore(FakeCore):
+    """The plugin accepts the connection but cannot resolve game objects."""
+    def __init__(self, failures=None):
+        super().__init__()
+        self.failures = failures
+        self.refreshes = 0
+
+    def call(self, method, params, check=lambda:None, timeout=15):
+        if method == 'native.snapshot.refresh':
+            self.refreshes += 1
+            if self.failures is None or self.refreshes <= self.failures:
+                self.current = None
+                raise CoreRpcError({'code':-32001,'message':'not_ready'})
+        if method == 'native.snapshot.status' and self.current is None:
+            return {'domains':[{'domain':domain,'state':'not_ready','ready':False,
+                                'missing':['collection_coverage_unverified','object_domain_not_ready']}
+                               for domain in ('inventory','character','team','environment')]}
+        return super().call(method, params, check, timeout)
+
+
 class InventoryTests(unittest.TestCase):
     def test_real_stdio_transport_and_cleanup(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -90,7 +111,36 @@ class InventoryTests(unittest.TestCase):
                 connection.commit()
             original=db.read_bytes()
             self.assertEqual(display_names(root,'characters',[{'character_id':1003}]),{'1003':'Example'})
+            self.assertEqual(display_names(root,'characters',[{'character_id':1078},{'character_id':1044}]),
+                             {'1078':'妮夏','1044':'绘莉'})
             self.assertEqual(db.read_bytes(),original)
+
+    def test_16_characters_require_permanent_unambiguous_evidence(self):
+        for cid in (1078,1044,1090):
+            card={'ItemID':str(cid),'kind':'HTCharacterItem','ownership':'permanent_CARD_member',
+                  'bIsTemporary':False,'duplicateObjectObserved':False,'duplicateUidObserved':False,
+                  'CharacterLevel':72,'BreakthroughLevel':True,'AwakenLevel':1}
+            raw={'header':{'collectionScope':'CARD_not_temporary_excludes_FINAL_TOWER_CHARACTER_and_trial'},
+                 'pages':[{'rawRecords':[card]}], 'rows':[]}
+            for bad in ([card,card],[{**card,'bIsTemporary':True}], [{**card,'duplicateUidObserved':True}], []):
+                rejected={**raw,'pages':[{'rawRecords':bad}]}
+                self.assertFalse(recover_profile(rejected,cid))
+                self.assertEqual(rejected['rows'],[])
+            self.assertTrue(recover_profile(raw,cid))
+            self.assertFalse(recover_profile(raw,cid))
+            self.assertEqual(raw['rows'],[{'character_id':cid,'character_level':72,'awakening_level':1}])
+
+    def test_mismatched_handshake_closes_core(self):
+        core=FakeCore()
+        core.hello['core_version']='0.4.4'
+        adapter=NteAdapter(core_factory=lambda *args:core,pid_reader=lambda:123)
+        adapter.root=Path('.')
+        adapter.executable=Path('not-executed')
+        adapter.expected_core_version='0.4.8'
+        with self.assertRaisesRegex(ValueError,'握手版本'):
+            adapter.open(lambda:None)
+        self.assertTrue(core.closed)
+        self.assertIsNone(adapter.core)
 
     def test_domains_pages_and_fields(self):
         for kind in DOMAINS:
@@ -131,6 +181,9 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(len(saved['domains']['equipment']['rows']),65)
             self.assertEqual(service.load('B')['domains'],{})
             self.assertFalse(service.status()['job']['running'])
+            self.assertEqual(service.job['outcome'], 'partial')
+            self.assertIn('4 类', service.job['message'])
+            self.assertIn('1 类读取失败', service.job['message'])
             self.assertTrue(service._path(account).with_suffix('.previous.json').is_file())
             service.stop.set()
             with self.assertRaises(Cancelled):service.check()
@@ -142,7 +195,90 @@ class InventoryTests(unittest.TestCase):
             service=InventoryService(tmp);service.job={'running':True,'domains':{}}
             service._run(adapter,'旧标签')
             self.assertIn('UID',service.status()['job']['message'])
+            self.assertEqual(service.job['outcome'], 'error')
             self.assertEqual(list(Path(tmp).glob('account-*.json')),[])
+
+    def run_sync(self, service, core, wait=None):
+        adapter = NteAdapter(core_factory=lambda *args:core, pid_reader=lambda:123)
+        adapter.root = service.directory
+        adapter.executable = Path('not-executed')
+        service.job = {'running':True,'domains':{}}
+        with patch.object(service.stop, 'wait', side_effect=wait), patch('diagnostics.failure'):
+            service._run(adapter, 'A')
+        self.assertTrue(core.closed)
+        self.assertFalse(service.job['running'])
+        return service.job
+
+    def test_not_ready_reports_cause_and_preserves_last_snapshot_and_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            service = InventoryService(tmp, uid_reader=lambda pid:'123456789012')
+            self.run_sync(service, FakeCore())
+            path = service._path('uid:123456789012')
+            backup = path.with_suffix('.previous.json')
+            before = path.read_bytes(), backup.read_bytes()
+            core = NotReadyCore()
+            job = self.run_sync(service, core)
+            self.assertEqual(job['outcome'], 'error')
+            self.assertIn('读取失败', job['message'])
+            self.assertNotIn('已保存', job['message'])
+            self.assertEqual(set(job['domains']), set(DOMAINS))
+            for row in job['domains'].values():
+                self.assertEqual(row['state'], 'error')
+                self.assertIn('object_domain_not_ready', row['error'])
+            self.assertEqual(core.refreshes, 2*len(DOMAINS))
+            self.assertEqual((path.read_bytes(), backup.read_bytes()), before)
+
+    def test_retry_recovers_only_if_uid_is_unchanged(self):
+        for changed in (False, True):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as tmp:
+                uids = iter(['123456789012', '123456789013' if changed else '123456789012'])
+                service = InventoryService(tmp, uid_reader=lambda pid:next(uids))
+                core = NotReadyCore(failures=1)
+                job = self.run_sync(service, core)
+                if changed:
+                    self.assertEqual(job['outcome'], 'error')
+                    self.assertIn('UID 已变化', job['message'])
+                    self.assertEqual(list(Path(tmp).glob('account-*.json')), [])
+                    self.assertEqual(core.refreshes, 2)
+                else:
+                    self.assertEqual(job['outcome'], 'success')
+                    self.assertEqual(core.refreshes, len(DOMAINS)+1)
+                    self.assertEqual(set(service.load('uid:123456789012')['inventory']), set(DOMAINS))
+
+    def test_cancel_interrupts_not_ready_wait(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            service = InventoryService(tmp, uid_reader=lambda pid:'123456789012')
+            core = NotReadyCore()
+            job = self.run_sync(service, core, wait=lambda delay:service.cancel())
+            self.assertEqual(job['outcome'], 'cancelled')
+            self.assertEqual(core.refreshes, 1)
+            self.assertEqual(list(Path(tmp).glob('account-*.json')), [])
+
+    def test_status_lookup_failure_or_other_domain_keeps_generic_reason(self):
+        adapter = NteAdapter()
+        adapter.pid = 123
+        adapter.core = NotReadyCore()
+        other = {'domains':[{'domain':'team','state':'not_ready','missing':['object_domain_not_ready']}]}
+        for status in (TimeoutError(), other):
+            with self.subTest(status=status), patch.object(adapter.core, 'call', side_effect=[
+                CoreRpcError({'code':-32001,'message':'not_ready'}),
+                CoreRpcError({'code':-32001,'message':'not_ready'}), status
+            ]):
+                with self.assertRaisesRegex(ValueError, '（not_ready）'):
+                    adapter.read_for_sync('characters', lambda:None, None, lambda delay:None)
+
+    def test_other_errors_and_equipment_checks_do_not_auto_retry(self):
+        adapter = NteAdapter()
+        adapter.pid = 123
+        adapter.core = NotReadyCore()
+        with self.assertRaises(CoreRpcError):
+            adapter.read('equipment', lambda:None)
+        self.assertEqual(adapter.core.refreshes, 1)
+        error = CoreRpcError({'code':-32001,'message':'source_changed'})
+        with patch.object(adapter.core, 'call', side_effect=error) as call:
+            with self.assertRaises(CoreRpcError):
+                adapter.read_for_sync('equipment', lambda:None, None, lambda delay:self.fail('Unexpected retry'))
+            call.assert_called_once()
 
     def test_v1_migration_is_read_only_and_maps_owned_fields(self):
         with tempfile.TemporaryDirectory() as tmp:

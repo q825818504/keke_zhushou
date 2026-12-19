@@ -14,6 +14,7 @@ import threading
 import diagnostics
 
 IDENTITY = json.loads((Path(__file__).parent / 'component-identity.json').read_text(encoding='utf-8'))
+UPGRADE_HINT = '检测到可可助手部署的旧版组件。请退出游戏，点击“移除助手部署的组件”，再点击“一键部署组件”。'
 
 def digest(path):
     with Path(path).open('rb') as stream:
@@ -160,9 +161,13 @@ class ComponentManager:
             issues=self.verify_bundle()
             processes=self.process_reader()
             selected=game_directory or self.config.get('game_directory') or next((str(Path(p['path']).parent) for p in processes if p.get('path')), '')
-            files=[];root=None
+            files=[];root=None;previous=False
             if selected:
-                try:root=self._game_directory(selected);files=self._files(root)
+                try:
+                    root=self._game_directory(selected)
+                    files=self._files(root)
+                    if self.identity.get('previous_deployments'):
+                        _,previous=self._deployment_record(root)
                 except (ValueError,OSError) as error:issues.append(str(error))
             if processes and not selected:
                 issues.append('当前权限无法获取游戏路径，请手动选择HTGame.exe目录或以管理员身份运行助手')
@@ -226,12 +231,13 @@ class ComponentManager:
             for row in crt:
                 if not row['present']:issues.append('缺少Microsoft VC++ x64运行库：'+row['file'])
             endpoint_scan_state='error' if pipe_enumeration=='error' else 'unsupported' if pipe_enumeration=='not_supported' else 'found' if endpoints else 'not_found'
-            if endpoint_scan_state=='error':message='原生端点枚举失败；详细错误已记录到诊断日志'
+            if previous:message=UPGRADE_HINT
+            elif endpoint_scan_state=='error':message='原生端点枚举失败；详细错误已记录到诊断日志'
             elif endpoints:message='原生端点已出现；同步时还会核对协议与快照'
             elif not processes:message='未发现正在运行的游戏进程；登录游戏后重新检测'
             elif game_path_matches_process is False:message='核对目录与正在运行的游戏目录不一致；请确认游戏路径'
             elif modules['host_state']=='not_loaded':message='游戏未从当前核对目录加载 d3d12 组件宿主；请确认目录并从原启动器重启游戏'
-            elif modules['host_state']=='loaded' and modules['capture_state']=='not_loaded':message='组件宿主已加载，但采集插件未从当前核对目录加载；请检查插件文件及安全软件记录'
+            elif modules['host_state']=='loaded' and modules['capture_state']=='not_loaded':message='组件宿主已加载，未检测到当前目录的采集插件或对应端点。请检查组件文件和诊断日志。'
             elif modules['host_state']=='loaded' and modules['capture_state']=='loaded':message='宿主和采集插件已加载，但未发现对应端点；详细环境状态已记录到诊断日志'
             else:message='未发现原生端点；请核对组件文件并在部署后从原启动器重启游戏，详细状态已记录到诊断日志'
             result={'bundle_ready':not any(issue.startswith(('内置组件','无法读取内置组件')) for issue in issues),'layout':self.identity['layout'],'core_version':self.identity['core_version'],
@@ -251,22 +257,58 @@ class ComponentManager:
             return result
 
     def status(self):
-        with self.lock:return self.last or {'game_directory':self.config.get('game_directory',''),'message':'点击检测环境，检查内置组件、游戏部署及运行连接'}
+        with self.lock:return self.last or {'game_directory':self.config.get('game_directory',''),
+                                           'core_version':self.identity['core_version'],
+                                           'message':'点击检测环境，检查内置组件、游戏部署及运行连接'}
 
     def _ledger(self, root):
         return self.directory/'deployments'/(hashlib.sha256(str(root).casefold().encode()).hexdigest()+'.json')
+
+    def _managed_target(self, root, name, expected):
+        target=self._target(root,name)
+        if target.exists() and (not target.is_file() or digest(target)!=expected):
+            raise ValueError('组件已被其他程序修改，未删除：'+name)
+        return target
+
+    def _deployment_record(self, root):
+        """Check ownership against one pinned release before any file changes."""
+        ledger=self._ledger(root)
+        if ledger.is_symlink():raise ValueError('部署记录路径无效，未修改组件')
+        try:record=json.loads(ledger.read_text(encoding='utf-8'))
+        except FileNotFoundError:return None,False
+        except ValueError as error:raise ValueError('部署记录损坏，未修改组件') from error
+        if (not isinstance(record,dict) or record.get('layout')!=self.identity['layout']
+                or not isinstance(record.get('directory'),str) or Path(record['directory'])!=root
+                or not isinstance(record.get('created'),dict)):
+            raise ValueError('部署记录与当前目录或组件布局不匹配，未修改组件')
+        created=record['created']
+        removed=record.get('removed',{})
+        if not isinstance(removed,dict) or removed.keys() & created.keys():
+            raise ValueError('部署记录无效，未修改组件')
+        # Current installs may legitimately skip identical files already present.
+        if not removed and all(name in self.identity['deployment'] and digest_value==self.identity['files'][name]
+                               for name,digest_value in created.items()):
+            return record,False
+        # On interrupted removals the original set must still match one complete
+        # historical deployment. Never reclaim ownership of files already removed.
+        if not created or {**removed,**created} not in self.identity.get('previous_deployments',[]):
+            raise ValueError('部署记录与已知版本不匹配，未修改组件')
+        for name,expected in created.items():self._managed_target(root,name,expected)
+        return record,True
 
     def deploy(self, game_directory):
         with self.lock:
             self.component_root()
             root=self._game_directory(game_directory)
-            if self.process_reader():raise ValueError('请完全退出游戏后部署组件，再重新启动游戏')
+            running=self.process_reader()
+            record,previous=self._deployment_record(root)
+            if previous:raise ValueError(UPGRADE_HINT)
+            if running:raise ValueError('请完全退出游戏后部署组件，再重新启动游戏')
             rows=self._files(root)
             conflicts=[r['file'] for r in rows if r['state']=='conflict']
             if conflicts:raise ValueError('已有不同版本组件或其他模组，未覆盖：'+', '.join(conflicts))
             ledger=self._ledger(root)
-            try:record=json.loads(ledger.read_text(encoding='utf-8'))
-            except FileNotFoundError:record={'directory':str(root),'created':{},'layout':self.identity['layout']}
+            if record is None:record={'directory':str(root),'created':{},'layout':self.identity['layout']}
             written=[]
             try:
                 for row in sorted(rows,key=lambda row:row['file']=='d3d12.dll'):
@@ -301,16 +343,19 @@ class ComponentManager:
             root=self._game_directory(game_directory)
             if self.process_reader():raise ValueError('请完全退出游戏后移除组件')
             ledger=self._ledger(root)
-            if not ledger.is_file():raise ValueError('没有可可助手的部署记录，未改动原有组件')
-            record=json.loads(ledger.read_text(encoding='utf-8'))
-            for name, expected in list(record.get('created',{}).items()):
-                if name not in self.identity['deployment'] or expected!=self.identity['files'][name]:raise ValueError('部署记录不匹配，已停止移除')
-                target=self._target(root,name)
-                if target.exists() and (not target.is_file() or digest(target)!=expected):raise ValueError('组件已被其他程序修改，未删除：'+name)
-            for name in sorted(record.get('created',{}),key=lambda name:name!='d3d12.dll'):
+            record,previous=self._deployment_record(root)
+            if record is None:raise ValueError('没有可可助手的部署记录，未改动原有组件')
+            created=record['created']
+            if not previous:
+                for name,expected in created.items():self._managed_target(root,name,expected)
+            for name in sorted(created,key=lambda name:name!='d3d12.dll'):
                 if self.process_reader():raise ValueError('游戏在移除期间启动，已停止；剩余记录保留')
-                self._target(root,name).unlink(missing_ok=True);record['created'].pop(name)
+                self._managed_target(root,name,created[name]).unlink(missing_ok=True)
+                expected=created.pop(name)
+                if previous and created:record.setdefault('removed',{})[name]=expected
+                else:record.pop('removed',None)
                 atomic_json(ledger,record)
             result=self.inspect(str(root));result['message']='已移除可可助手本次新增的组件；原先存在的组件保留。'
+            if previous:result['message']='已移除可可助手部署的旧版组件。请点击“一键部署组件”安装新版。'
             self.last=result
             return result

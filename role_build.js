@@ -357,6 +357,9 @@ window.KekeRoleBuild = (() => {
       const status = await request("/inventory/status");
       window.KekeVision?.syncRiskState(status.native_risk);
       if (current !== generation) return;
+      if (!status.job?.running && ['error','partial','cancelled'].includes(status.job?.outcome)) {
+        globalNotice = status.job.message;
+      }
       accountProfiles = status.account_profiles || [];
       account = status.config?.native_account || ""; const nativeProfile = accountProfiles.find(profile => profile.account === account); if (!nativeProfile?.uid) throw Error("尚无最近一次内存读取确认的游戏 UID。请先读取当前游戏账号的数据。");
       if (status.job?.running || status.native_operation) throw Error("正在读取或操作装备，请完成后刷新快照。");

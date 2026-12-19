@@ -14,6 +14,19 @@ class Cancelled(RuntimeError):
     pass
 
 
+def sync_result(domains):
+    saved = sum(row['state'] == 'saved' for row in domains.values())
+    errors = [row['error'] for row in domains.values() if row['state'] == 'error']
+    if not domains:
+        return 'error', '读取失败，采集器未提供任何数据类别。'
+    if not saved:
+        reason = errors[0] if len(set(errors)) == 1 else '请查看各类数据的失败原因。'
+        return 'error', f'读取失败，未保存新数据。{reason}'
+    if errors:
+        return 'partial', f'已保存 {saved} 类数据，另有 {len(errors)} 类读取失败，原有数据已保留。'
+    return 'success', f'已保存 {saved} 类数据。'
+
+
 class InventoryService:
     def __init__(self, directory, adapter_factory=create_adapter, components=None, vision=None, uid_reader=None):
         self.directory = Path(directory)
@@ -275,6 +288,17 @@ class InventoryService:
                 self.job['account_uid'] = account_uid
                 self.job['message'] = '已确认当前游戏 UID，正在读取账号数据…'
             stored = self.load(account)
+            read_for_sync = getattr(adapter, 'read_for_sync', None)
+            recheck_uid = False
+
+            def wait_for_snapshot(delay):
+                nonlocal recheck_uid
+                recheck_uid = True
+                with self.lock:
+                    self.job['message'] = '游戏数据尚未就绪，正在重试…'
+                self.stop.wait(delay)
+                self.check()
+
             for kind in adapter.domains:
                 self.check()
                 if kind not in DOMAIN_NAMES:
@@ -286,7 +310,14 @@ class InventoryService:
                     previous = stored.get('domains',{}).get(kind)
                     if stored.get('inventory',{}).get(kind,{}).get('source',{}).get('adapter') != adapter.adapter_id:
                         previous = None
-                    observation = adapter.read(kind,self.check,previous)
+                    if read_for_sync:
+                        observation = read_for_sync(kind, self.check, previous, wait_for_snapshot)
+                    else:
+                        observation = adapter.read(kind,self.check,previous)
+                    if recheck_uid:
+                        if validate_uid(self.uid_reader(getattr(adapter, 'pid', None))) != account_uid:
+                            raise SessionChanged('重试期间游戏 UID 已变化，已停止读取')
+                        recheck_uid = False
                     data = validate_domain(kind,observation.data)
                     if data['source']['adapter'] != adapter.adapter_id:
                         raise ValueError('采集来源与适配器不一致')
@@ -313,19 +344,22 @@ class InventoryService:
                         self._write(path,candidate)
                         stored = candidate
                         self.job['domains'][kind] = {'state':'saved','count':len(data['records'])}
-                except (Cancelled,SessionChanged):
+                except (Cancelled,SessionChanged) as error:
+                    with self.lock:
+                        state = 'cancelled' if isinstance(error, Cancelled) else 'error'
+                        self.job['domains'][kind] = {'state':state,'error':str(error)}
                     raise
                 except Exception as error:
                     diagnostics.failure('原生类别读取失败：'+kind)
                     with self.lock:
-                        self.job['domains'][kind] = {'state':'error','error':str(error)}
+                        self.job['domains'][kind] = {'state':'error','error':str(error) or '未知错误'}
             with self.lock:
-                successes = sum(v['state']=='saved' for v in self.job['domains'].values())
-                self.job['message'] = f'已保存{successes}类数据；未成功的类别保留上次快照'
+                self.job['outcome'], self.job['message'] = sync_result(self.job['domains'])
         except Exception as error:
             diagnostics.failure('原生读取任务结束异常')
             with self.lock:
-                self.job['message'] = str(error)
+                self.job['outcome'] = 'cancelled' if isinstance(error, Cancelled) else 'error'
+                self.job['message'] = str(error) or '读取失败，请查看诊断日志'
         finally:
             try:
                 adapter.close()
