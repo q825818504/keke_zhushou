@@ -135,3 +135,11 @@ Gitee 正式 V1.7/revision2、配置 r18 已发布；安装器：`dist/windows/r
 
 Gitee 1.8/revision0、公共配置 r21 已发布，发行附件匿名下载哈希及签名清单核验通过。适配曳尔沐真实角色采集、装备原始快照转换与盘面坐标。用户授权清理旧 1.7 r1 的三份程序分块和安装器，保留 1.7 r2、公共配置及共享运行库。源码同步 GitHub。本地正式安装入口为 dist/windows/final/KokoAssistantSetup-v1.8.exe。
 
+## v1.10 正式发行（2026-12-19）
+
+已发布 Windows x64 版 1.10，修订 0，公共配置 r25。新增妮夏、绘莉，补全 Exe 的角色资料，更新弧盘、环合强化与配装推荐。详见 [1.10 用户更新说明](releases/user/v1.10.md)。
+
+本版起使用新的发行签名和独立的 `channels/v2/` 通道。1.9 与更早的用户需关闭助手，手动运行一次[新版安装器](https://gitee.com/Alime17/koko-assistant-update/releases/download/v1.10/KokoAssistantSetup-v1.10-c36565051df8.exe)，选择原安装目录。原通道继续提供 1.9 与 r24。两端不共享更新缓存或版本记录，个人设置、背包和方案保留。
+
+- 安装器 SHA-256 为 `c36565051df8fd32c62cbe7e7166f49a14f94fbd46244fdcde55bde824c97d40`。
+- 程序及配置的分块和安装器均已通过匿名下载核验。已用隔离用户目录启动正式包，在线验证两条通道的签名，确认 1.10 成功加载 r25 和 899 张图片。
