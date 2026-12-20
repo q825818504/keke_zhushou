@@ -59,7 +59,8 @@ class World:
             def close(self): pass
             def pid_reader(self): return world.pid
 
-            def call(self, method, params, timeout=None):
+            def call(self, method, params, check=lambda:None, timeout=None):
+                check()
                 if method == 'native.snapshot.status':
                     return {'providerId': world.provider, 'domains': [{'domain': 'inventory',
                             'domainKey': world.inventory_domain or world.domain, 'revision': world.revision,

@@ -89,6 +89,16 @@ class AccountProfiles:
             return True
         return False
 
+    def ensure(self, account):
+        """Create a label-only profile for an explicit local binding flow."""
+        with self.lock:
+            if not self._valid_key(account):
+                raise ValueError("账号资料无效")
+            changed = self._ensure_unbound(account)
+            if changed:
+                self._write()
+            return dict(self.profiles[account])
+
     def discover_legacy(self, current_account=None):
         """Index old label-only data without claiming a UID for any of it."""
         changed = False

@@ -13,10 +13,16 @@ DOMAINS = {
  'team': ('team', 'records', ('team.snapshot.v1',)),
  'environment': ('environment', 'records', ('environment.snapshot.v1',)),
 }
+# A complete 1.6 Combat scan takes roughly 3-5 minutes.  Keep the Python RPC
+# deadline just above the local compatibility Core's 900-second limit so long
+# native refreshes are not cut off by the generic 15-second RPC default.
+REFRESH_TIMEOUT = 960
+PAGE_TIMEOUT = 120
+STATUS_TIMEOUT = 30
 
 def require_current_revision(core, header, check):
     """Cheap pre-write guard; full records are still read and verified after each write."""
-    current = core.call('native.snapshot.status', {}, check)
+    current = core.call('native.snapshot.status', {}, check, timeout=STATUS_TIMEOUT)
     matches = [row for row in current.get('domains', [])
                if isinstance(row, dict) and row.get('domain') == header.get('domain')]
     if (current.get('providerId') != header.get('providerId') or len(matches) != 1
@@ -36,7 +42,7 @@ def read_snapshot(core, kind, check):
     if not set(required).issubset(core.hello.get('capabilities', [])):
         raise ValueError('当前组件未提供此类数据能力')
     scope = {'scope':'all_items'} if kind == 'items' else {}
-    header = core.call('native.snapshot.refresh', {'domain':domain, **scope}, check)
+    header = core.call('native.snapshot.refresh', {'domain':domain, **scope}, check, timeout=REFRESH_TIMEOUT)
     check()
     fields = META if field != 'records' else tuple(k for k in META if k not in ('state','sourceRecordCount')) + ('revision','dirty')
     if any(k not in header for k in fields) or header['domain'] != domain:
@@ -77,7 +83,7 @@ def read_snapshot(core, kind, check):
         if field == 'records':
             params['domain'] = domain
         try:
-            page = core.call(method, params, check)
+            page = core.call(method, params, check, timeout=PAGE_TIMEOUT)
         except CoreRpcError as error:
             if (kind != 'equipment' or pages or error.domain_code != 'NATIVE_MAPPING_UNSUPPORTED'
                     or error.data.get('detail') != 'native_projection_unavailable'):
@@ -85,7 +91,7 @@ def read_snapshot(core, kind, check):
             raw_equipment = True
             method, field = 'native.snapshot.page', 'records'
             identity.append('characterRefs')
-            page = core.call(method, {**params, 'domain': domain}, check)
+            page = core.call(method, {**params, 'domain': domain}, check, timeout=PAGE_TIMEOUT)
         if any(type(page.get(k)) is not type(header[k]) or page.get(k)!=header[k] for k in identity):
             raise ValueError('分页来源发生变化，本次数据已丢弃')
         part = page.get(field)
@@ -131,7 +137,7 @@ def read_snapshot(core, kind, check):
         if any(type(cid) is not int or cid<=0 for cid in ids) or len(ids)!=len(set(ids)):
             raise ValueError('角色身份重复或无效')
     if 'revision' in header:
-        current = core.call('native.snapshot.status', {}, check)
+        current = core.call('native.snapshot.status', {}, check, timeout=STATUS_TIMEOUT)
         matches = [row for row in current.get('domains',[]) if isinstance(row,dict) and row.get('domain')==domain]
         if len(matches)!=1 or current.get('providerId')!=header['providerId'] or matches[0].get('ready') is not True or matches[0].get('dirty') is not False or any(matches[0].get(k)!=header[k] for k in ('domainKey','revision')):
             raise ValueError('读取期间游戏数据发生变化，请重试')

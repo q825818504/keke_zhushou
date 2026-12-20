@@ -4,6 +4,12 @@ window.KekeVision = (() => {
   const methods={native:'DLL 原生读取',offline:'截图识别 / 文件夹导入',mouse:'鼠标全量扫描',new:'NEW 增量扫描',gamepad:'手柄全量扫描'};
   const nativeTones={success:'success',partial:'warning',error:'error',cancelled:'warning'};
   const nativeDomains={equipment:'装备库存',characters:'角色养成',items:'物品材料',team:'当前队伍',environment:'当前环境'};
+  function readProgress(job){
+    const seconds=job?.elapsed_seconds;
+    if(!Number.isSafeInteger(seconds)||seconds<0)return '';
+    const saved=Object.values(job.domains||{}).filter(row=>row.state==='saved').length;
+    return `已保存 ${saved} / ${Object.keys(nativeDomains).length} 类 · 用时 ${Math.floor(seconds/60)} 分 ${seconds%60} 秒`;
+  }
   const stateTone=text=>{
     const value=String(text||'');
     if(/失败0(?:张|个)|未发现新增|本批次未保存/.test(value))return 'success';
@@ -18,7 +24,7 @@ window.KekeVision = (() => {
   const stateBadge=(text,tone=stateTone(text))=>`<span class="inventory-state" data-tone="${tone}"><span aria-hidden="true"></span>${esc(text)}</span>`;
   const validUid=value=>/^\d{8,20}$/.test(value) && BigInt(value)<=18446744073709551615n;
   let status=null,nativeStatus=null,batch=null,account='默认账号',accountPinned=false,mode='native',timer=null,history=[],message='',busy=false,page=0;
-  let directoryDraft=null,countDraft='',uidDraft=null,selectedFiles=[],selectedFileInputs={},requestedBatch=null;
+  let directoryDraft=null,countDraft='',uidDraft=null,nativeUidDraft=null,selectedFiles=[],selectedFileInputs={},requestedBatch=null;
   let componentFilesOpen=false;
   let riskAcknowledged=false,riskEnabled=false,riskNotice=null;
   const isRiskModeEnabled=()=>riskAcknowledged && riskEnabled;
@@ -32,7 +38,7 @@ window.KekeVision = (() => {
     const dialog=document.createElement('dialog');riskNotice=dialog;
     dialog.className='inventory-risk-dialog';dialog.id='nativeRiskDialog';
     dialog.setAttribute('aria-labelledby','nativeRiskTitle');dialog.setAttribute('aria-describedby','nativeRiskDescription');
-    dialog.innerHTML='<h2 id="nativeRiskTitle">DLL 读取风险提示</h2><p id="nativeRiskDescription">DLL 读取模式涉及读取游戏数据，存在一定风险。请自行判断是否使用，并承担使用风险。</p><p>风险模式默认关闭。点击“我已了解”后，你仍需主动勾选“启用风险模式”，才能部署组件或使用 DLL 读取。</p><p class="inventory-risk-error" role="status"></p><div class="inventory-actions"><button type="button" class="primary-button">我已了解</button></div>';
+    dialog.innerHTML='<h2 id="nativeRiskTitle">DLL 读取风险提示</h2><p id="nativeRiskDescription">DLL 会在游戏进程内运行并读取游戏数据。部分兼容组件还会修改已加载的插件，可能影响游戏流畅度或触发运行时校验。</p><p>风险模式默认关闭。点击“我已了解”后，你仍需主动勾选“启用风险模式”，才能部署组件或使用 DLL 读取。</p><p class="inventory-risk-error" role="status"></p><div class="inventory-actions"><button type="button" class="primary-button">我已了解</button></div>';
     dialog.addEventListener('cancel',event=>event.preventDefault());
     dialog.querySelector('button').onclick=async event=>{
       const button=event.currentTarget;button.disabled=true;
@@ -58,12 +64,14 @@ window.KekeVision = (() => {
     try{
       const equipmentWasRunning=!!nativeStatus?.equipment_job?.running;
       const nativeReadWasRunning=!!nativeStatus?.job?.running;
-      const results=await Promise.allSettled([api('status'),request('/inventory/status')]);
+      const previousJob=nativeStatus?.job;
+      const pollingNative=mode==='native' && nativeReadWasRunning && !status?.job?.running;
+      const results=await Promise.allSettled([pollingNative?status:api('status'),request('/inventory/status')]);
       if(results[0].status==='fulfilled')status=results[0].value;
       if(results[1].status==='fulfilled'){nativeStatus=results[1].value;syncRiskState(nativeStatus.native_risk);}
       if(!status && !nativeStatus)throw Error('当前桌面读取服务未连接');
       if(nativeReadWasRunning && !nativeStatus?.job?.running){
-        account=nativeStatus?.config?.account||account;accountPinned=true;batch=null;uidDraft=null;
+        account=nativeStatus?.config?.account||account;accountPinned=true;batch=null;uidDraft=null;nativeUidDraft=null;
       }
       if(nativeStatus?.equipment_job?.running){mode='native';account=nativeStatus.equipment_job.account;}
       else if(nativeStatus?.job.running){mode='native';account=nativeStatus.job.account || nativeStatus.config.account;}
@@ -71,10 +79,14 @@ window.KekeVision = (() => {
       else if(!accountPinned && nativeStatus?.config.account)account=nativeStatus.config.account;
       if(requestedBatch){const id=requestedBatch;requestedBatch=null;batch=await api('batch?account='+encodeURIComponent(account)+'&id='+id);}
       else if(status?.batch && status.batch.account===account && (!batch || batch.id===status.batch.id))batch=status.batch;
-      if(status&&!status.job.running)history=await api('history?account='+encodeURIComponent(account));
+      if(mode!=='native' && status && !status.job.running)history=await api('history?account='+encodeURIComponent(account));
       const focused=document.activeElement,panel=root();
       const editing=!equipmentWasRunning && !nativeReadWasRunning && !nativeStatus?.equipment_job?.running && !status?.job.running && !nativeStatus?.job.running && panel?.contains(focused) && focused.matches('input,select,button');
-      if(!editing)paint();
+      const progress=panel?.querySelector('[data-native-progress]');
+      if(pollingNative && progress && nativeStatus?.job?.running && previousJob.account===nativeStatus.job.account
+          && previousJob.message===nativeStatus.job.message && !message){
+        progress.textContent=readProgress(nativeStatus.job);
+      }else if(!editing)paint();
       clearTimeout(timer);if(status?.job.running || nativeStatus?.job.running || nativeStatus?.equipment_job?.running)timer=setTimeout(refresh,1000);
       if((equipmentWasRunning && !nativeStatus?.equipment_job?.running) || (nativeReadWasRunning && !nativeStatus?.job?.running))
         window.dispatchEvent(new CustomEvent('keke-inventory-synced',{detail:{account:nativeStatus?.config?.account||account}}));
@@ -87,6 +99,8 @@ window.KekeVision = (() => {
       throw Error('当前已有读取或装备操作正在运行，请完成后再开始 DLL 读取。');
     account=String(value || nativeStatus?.config?.native_account || nativeStatus?.config?.account || account || '默认账号').trim();
     if(!account)throw Error('当前账号标签为空，请先设置本机账号标签。');
+    const profile=(nativeStatus?.account_profiles || []).find(row=>row.account===account);
+    if(!profile?.uid)throw Error('请先手动绑定本次数据对应的游戏 UID。');
     accountPinned=true;mode='native';batch=null;message='';
     const token=nativeStatus.token;
     nativeStatus=await request('/inventory/start',{account});
@@ -97,13 +111,21 @@ window.KekeVision = (() => {
   }
   function nativePane(){
     const job=nativeStatus?.job,running=!!job?.running,c=nativeStatus?.components;
+    const selectedProfile=(nativeStatus?.account_profiles || []).find(row=>row.account===account);
+    const hasBoundUid=!!selectedProfile?.uid;
     const tone=message?undefined:running?'working':nativeTones[job?.outcome];
     const failures=message || running?[]:Object.entries(job?.domains || {}).filter(([,result])=>result.state==='error');
     const endpointLabel=c?.endpoint_scan_state==='error'?'枚举失败':c?.endpoint_scan_state==='unsupported'?'不支持':c?.endpoint_present?'已发现':'未发现';
     const endpointTone=c?.endpoint_scan_state==='error'?'error':c?.endpoint_present?'success':'warning';
     const moduleBadge=(label,state,missing='当前目录未加载')=>stateBadge(label+' · '+(state==='loaded'?'当前目录已加载':state==='not_loaded'?missing:'无法核对'),state==='loaded'?'success':state==='not_loaded'?'warning':'info');
+    const uidValue=selectedProfile?.uid || nativeUidDraft || '';
+    const uidBlock=hasBoundUid
+      ? `<p class="inventory-hint">本机绑定 UID ${esc(selectedProfile.uid)}。${nativeStatus?.live_uid_check_available===true?'已核对当前游戏 UID。':'绑定仅用于区分本机账号资料；装配前会核对已保存快照与当前游戏会话。'}</p>`
+      : `<div class="inventory-native-uid-binding"><label>当前游戏 UID<input id="nativeUid" inputmode="numeric" maxlength="20" value="${esc(uidValue)}" placeholder="手动输入 8–20 位数字" ${running?'disabled':''}></label><button class="ghost-button" type="button" data-native="bind-uid" ${running || !nativeStatus?'disabled':''}>绑定 UID</button></div><p class="inventory-hint">请填写游戏中显示的 UID。绑定仅写入本机账号索引。</p>`;
     return `<section class="inventory-connect"><div class="inventory-native-head"><h2>DLL 原生读取</h2><label class="inventory-risk-toggle"><input id="nativeRiskMode" type="checkbox" role="switch" ${isRiskModeEnabled()?'checked':''} ${running || nativeStatus?.native_operation || nativeStatus?.equipment_job?.running || !riskAcknowledged || !nativeStatus?'disabled':''}>启用风险模式</label></div><p>${c?.core_version?'内置 Core '+esc(c.core_version)+'。':''}读取装备、角色养成、物品材料、当前队伍与环境，结果保存到背包数据。</p><p id="nativeRiskModeHint">${isRiskModeEnabled()?'风险模式已启用，仅本次程序运行有效。':'风险模式默认关闭。启用后才可部署组件或使用 DLL 读取。'}</p>
-      <div class="inventory-actions"><button class="primary-button" data-native="start" ${running || !nativeStatus || !isRiskModeEnabled()?'disabled':''}>${running?'读取中…':'读取所有数据'}</button>${running?'<button class="ghost-button" data-native="cancel">取消读取</button>':''}${statusNotice(message || job?.message || '正在连接桌面服务…',tone)}</div>
+      ${uidBlock}
+      <div class="inventory-actions"><button class="primary-button" data-native="start" ${running || !nativeStatus || !isRiskModeEnabled() || !hasBoundUid?'disabled':''}>${running?'读取中…':'读取所有数据'}</button>${running?'<button class="ghost-button" data-native="cancel">取消读取</button>':''}${statusNotice(message || job?.message || (hasBoundUid?'当前账号 UID 已手动绑定。':'请先手动绑定 UID。'),tone)}</div>
+      ${(running || job?.account===account) && Number.isSafeInteger(job?.elapsed_seconds)?`<p class="inventory-progress-label" data-native-progress>${esc(readProgress(job))}</p>`:''}
       ${failures.length?`<details id="nativeReadFailures" class="inventory-metadata"><summary>查看失败原因（${failures.length} 类）</summary><pre>${failures.map(([kind,result])=>esc(nativeDomains[kind] || kind)+' · '+esc(result.error || '未提供具体原因')).join('\n')}</pre></details>`:''}
       <div id="readComponents" class="inventory-component-setup"><h3>环境检测与组件部署</h3><p>首次使用：退出游戏 → 检测环境 → 部署组件 → 通过原游戏启动器启动并登录 → 读取数据。</p>
       <label>游戏程序目录（HTGame.exe所在文件夹）<input class="vision-storage-path" id="readGameDirectory" value="${esc(directoryDraft ?? c?.game_directory)}" placeholder="可从正在运行的游戏自动检测" ${running?'disabled':''}></label>
@@ -135,13 +157,13 @@ window.KekeVision = (() => {
     const panel=root();if(!panel)return;
     const running=!!status?.job.running || !!nativeStatus?.job.running;
     panel.innerHTML=`<div class="inventory-heading"><div><span class="inventory-eyebrow">采集与同步</span><h1>读取数据</h1><p>选择采集方式，读取结果保存到对应账号的背包数据。</p></div><button class="ghost-button" data-vision="backpack">查看背包数据</button></div>
-      <section class="inventory-connect"><div class="inventory-settings"><label>采集方式<select id="visionMode" ${running?'disabled':''}>${Object.entries(methods).map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select></label><label>本机账号标签<input id="visionAccount" maxlength="80" value="${esc(account)}" ${running?'disabled':''}></label></div><p>原生读取会自动识别已登录 UID；截图扫描需手动填写 UID。</p></section>
+      <section class="inventory-connect"><div class="inventory-settings"><label>采集方式<select id="visionMode" ${running?'disabled':''}>${Object.entries(methods).map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select></label><label>本机账号标签<input id="visionAccount" maxlength="80" value="${esc(account)}" ${running?'disabled':''}></label></div><p>原生读取通过游戏内的 DLL 采集数据。查看已保存的数据无需再次采集。</p></section>
       ${mode==='native'?nativePane():visionPane()}`;
     const legacyAccountLabel=panel.querySelector('#visionAccount')?.closest('label');
     if(legacyAccountLabel){
       const profiles=nativeStatus?.account_profiles||[];
       const selected=profiles.find(profile=>profile.account===account);
-      const picker=document.createElement('label');picker.className='vision-account-picker';picker.innerHTML=`账号资料<select id="visionAccountSelect" ${running?'disabled':''}>${profiles.map(profile=>`<option value="${esc(profile.account)}" ${profile.account===account?'selected':''}>${esc(profile.display_name)}</option>`).join('') || `<option value="${esc(account)}" disabled selected>尚无 UID 资料（原生读取后自动创建）</option>`}</select><small>${selected?.uid?'当前 UID 资料用于查看扫描历史。':'这是待绑定的旧资料，仅用于查看历史批次。'}</small>`;
+      const picker=document.createElement('label');picker.className='vision-account-picker';picker.innerHTML=`账号资料<select id="visionAccountSelect" ${running?'disabled':''}>${profiles.map(profile=>`<option value="${esc(profile.account)}" ${profile.account===account?'selected':''}>${esc(profile.display_name)}</option>`).join('') || `<option value="${esc(account)}" disabled selected>尚无 UID 资料，请先在背包数据中绑定</option>`}</select><small>${selected?.uid?'当前 UID 资料用于原生读取和查看历史。':'这是待绑定的旧资料，原生读取前必须手动绑定 UID。'}</small>`;
       legacyAccountLabel.replaceWith(picker);
     }
     panel.querySelector('#visionMode').value=mode;
@@ -157,10 +179,11 @@ window.KekeVision = (() => {
     panel.querySelector('#visionMode').onchange=event=>{mode=event.target.value;message='';paint();refresh();};
     panel.querySelector('#visionAccountSelect').onchange=async event=>{
       const selected=event.target.value;
-      try{await request('/inventory/account/select',{account:selected});account=selected;accountPinned=true;uidDraft=null;batch=null;window.dispatchEvent(new CustomEvent('keke-account-changed',{detail:{account:selected,source:'vision'}}));await refresh();}
+      try{await request('/inventory/account/select',{account:selected});account=selected;accountPinned=true;uidDraft=null;nativeUidDraft=null;batch=null;window.dispatchEvent(new CustomEvent('keke-account-changed',{detail:{account:selected,source:'vision'}}));await refresh();}
       catch(error){message=error.message;paint();}
     };
     panel.querySelector('#visionUid')?.addEventListener('input',event=>{uidDraft=event.target.value;});
+    panel.querySelector('#nativeUid')?.addEventListener('input',event=>{nativeUidDraft=event.target.value;});
     if(panel.querySelector('#readGameDirectory'))panel.querySelector('#readGameDirectory').oninput=event=>{directoryDraft=event.target.value;};
     if(panel.querySelector('#visionCount'))panel.querySelector('#visionCount').oninput=event=>{countDraft=event.target.value;};
     for(const id of ['visionFiles','visionFolder'])if(panel.querySelector('#'+id))panel.querySelector('#'+id).onchange=event=>{selectedFileInputs[id]=Array.from(event.target.files);selectedFiles=Object.values(selectedFileInputs).flat().filter(file=>file.type.startsWith('image/'));panel.querySelector('#readFileCount').textContent='已选择 '+selectedFiles.length+' 张图片';};
@@ -170,7 +193,15 @@ window.KekeVision = (() => {
         if(nativeButton.disabled)return;
         nativeButton.disabled=true;const action=nativeButton.dataset.native;
         try{
-          if(['check','deploy','remove'].includes(action)){
+          if(action==='bind-uid'){
+            const uid=panel.querySelector('#nativeUid')?.value.trim() || '';
+            if(!validUid(uid))throw Error('UID需为8–20位数字，且处于游戏 UID 范围内。');
+            const result=await request('/inventory/account/bind',{account,uid,replace_existing:false});
+            if(result.conflict)throw Error('该 UID 已绑定到其他账号资料，请先在背包数据页处理冲突。');
+            if(result.uid_mismatch)throw Error('当前账号资料已有其他 UID，不能改绑。');
+            nativeStatus.account_profiles=result.account_profiles;
+            account=result.source?.account || account;nativeUidDraft=null;message='UID 已手动绑定，仅用于区分本机资料。';paint();
+          }else if(['check','deploy','remove'].includes(action)){
             const result=await request('/inventory/components/'+action,{game_directory:panel.querySelector('#readGameDirectory').value});
             nativeStatus.components=result;message=result.message;paint();
           }else if(action==='start'){
@@ -209,7 +240,7 @@ window.KekeVision = (() => {
           if(selectedFiles.reduce((sum,file)=>sum+file.size,0)>64*1024*1024)throw Error('每批最多64MB，请分批导入');
           payload.files=await Promise.all(selectedFiles.map(file=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=reject;reader.onload=()=>resolve({data:String(reader.result).split(',')[1]});reader.readAsDataURL(file);})));
         }
-        page=0;status={...await api('start',payload),token:status.token};batch=status.batch;account=batch?.account||status.job?.account||account;uidDraft=null;message='';paint();await refresh();
+        page=0;status={...await api('start',payload),token:status.token};batch=status.batch;account=batch?.account||status.job?.account||account;uidDraft=null;nativeUidDraft=null;message='';paint();await refresh();
       }catch(error){message=error.message;const target=panel.querySelector('[role="status"]');if(target){updateNotice(target,message);}button.disabled=false;}
     };
   }
@@ -220,15 +251,15 @@ window.KekeVision = (() => {
   });
   window.addEventListener('keke-account-changed',event=>{
     if(!event.detail?.account)return;
-    account=event.detail.account;accountPinned=true;batch=null;uidDraft=null;page=0;
+    account=event.detail.account;accountPinned=true;batch=null;uidDraft=null;nativeUidDraft=null;page=0;
     if(!root()?.hidden)refresh();
   });
   window.addEventListener('keke-account-deleted',event=>{
     if(event.detail?.account!==account)return;
-    account='默认账号';accountPinned=false;batch=null;history=[];requestedBatch=null;uidDraft=null;page=0;
+    account='默认账号';accountPinned=false;batch=null;history=[];requestedBatch=null;uidDraft=null;nativeUidDraft=null;page=0;
     nativeStatus=null;status=null;
   });
-  return {openAccount(value,options={}){account=value || '默认账号';accountPinned=true;mode=options.method || 'native';requestedBatch=options.batchId || null;batch=null;page=0;message='';selectedFiles=[];selectedFileInputs={};},
+  return {openAccount(value,options={}){account=value || '默认账号';accountPinned=true;mode=options.method || 'native';requestedBatch=options.batchId || null;batch=null;nativeUidDraft=null;page=0;message='';selectedFiles=[];selectedFileInputs={};},
     startNativeRead,
     isRiskModeEnabled,syncRiskState,
     render(){paint();refresh().then(showRiskNotice);}};

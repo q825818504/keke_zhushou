@@ -283,7 +283,7 @@ window.KekeInventoryManagement = (() => {
       const profiles=status.account_profiles || [];
       if (!profiles.some(row=>row.account===account)) account=profiles.find(row=>row.account===status.config?.account)?.account || profiles[0]?.account || status.config?.account || '默认账号';
       const params=`account=${encodeURIComponent(account)}&source=${encodeURIComponent(sourceChoice)}`;
-      snapshot=await request('/inventory/snapshot?'+params);
+      snapshot=await request('/inventory/snapshot?'+params+'&view=backpack');
       if (!currentRows().some(row=>row.category===category)) category=currentRows().some(row=>row.category==='tape')?'tape':'drive';
       message='';
     } catch(error) { snapshot={sources:[],selected_source:'none',inventory:{}}; selected.clear(); message=error.message; }

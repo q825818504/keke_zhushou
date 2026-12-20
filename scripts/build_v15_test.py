@@ -29,11 +29,12 @@ from PyInstaller.archive.readers import CArchiveReader
 def verify(exe):
     archive = CArchiveReader(str(exe))
     modules = archive.open_embedded_archive('PYZ.pyz').toc
-    required = {'inventory.equipment_plans', 'inventory.account_uid_reader.reader_api'}
+    required = {'inventory.equipment_plans'}
     if not required.issubset(modules):
-        raise RuntimeError('Persistent plans or game UID reader module missing from EXE')
-    if 'inventory\\account_uid_reader\\native\\KekeNativeReader.dll' not in archive.toc:
-        raise RuntimeError('Pinned read-only UID helper missing from EXE')
+        raise RuntimeError('Persistent plans module missing from EXE')
+    if any('account_uid_reader' in entry.replace('/', '\\') or 'KekeNativeReader.dll' in entry
+           for entry in archive.toc):
+        raise RuntimeError('Unsafe legacy process-memory UID helper was bundled into EXE')
 
 verify(staged)
 TEST_ROOT.mkdir(parents=True, exist_ok=True)

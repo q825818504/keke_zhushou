@@ -29,13 +29,23 @@ const root=path.resolve(__dirname,'..');
    };
   });
   await page.goto('http://127.0.0.1:'+port);
+  await page.route('**/inventory/status', async request=>{
+    const response=await request.fetch();
+    const value=await response.json();
+    // Manual-bound UID runtime: the process cannot verify the login UID, yet
+    // the saved plan's one-click auto equip must stay available.
+    value.live_uid_check_available=false;
+    await request.fulfill({response,json:value});
+  });
   await page.locator('[data-user-route="role-build-plus"]').click();
   const panel=page.locator('#userRoleBuildPlusRoute');
   await panel.locator('[data-role-build-tab="game"]').waitFor();
   await panel.locator('[data-role-build-tab="game"]').click();
   await panel.locator('[data-cassette-score-role="1003"]').waitFor();
   await panel.locator('[data-cassette-score-role="1003"]').click();
+  assert.equal(await panel.locator('.rb-manual-note, .rb-checklist, [data-plan-check]').count(),0,'manual checklist must not replace auto equip');
   await panel.locator('[data-build-equip]').waitFor();
+  await panel.locator('[data-build-unequip]').waitFor();
   await panel.locator('[data-build-equip]').click();
   await panel.locator('[data-build-execute]').waitFor();
   await panel.locator('[data-build-execute]').click();

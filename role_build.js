@@ -7,6 +7,11 @@ window.KekeRoleBuild = (() => {
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const root = () => document.querySelector("#userRoleBuildPlusRoute");
   const score = value => Number.isFinite(value) ? value.toFixed(1) : "—";
+  function formatLocalTime(value) {
+    if(!value)return '时间未记录';
+    const date=new Date(value);
+    return Number.isFinite(date.getTime())?date.toLocaleString('zh-CN',{hour12:false}):String(value);
+  }
   const locksKey=()=>`keke-plus-role-locks:${encodeURIComponent(snapshot?.account_uid||account)}`;
   function roleLocks(){try{const value=JSON.parse(localStorage.getItem(locksKey())||'[]');return new Set(Array.isArray(value)?value.map(String):[]);}catch{return new Set();}}
   function toggleRoleLock(role){
@@ -87,20 +92,24 @@ window.KekeRoleBuild = (() => {
   }
   // Owner buckets are rebuilt only when the snapshot item array changes; the
   // per-role lookup keeps the original array order inside each bucket.
-  let ownerBuckets = { items: null, length: -1, map: null };
-  function equippedFor(role) {
+  let ownerBuckets = { items: null, length: -1, map: null, byId:null };
+  function gearIndex() {
     const items = snapshot?.items || [];
     if (ownerBuckets.items !== items || ownerBuckets.length !== items.length) {
-      const map = new Map();
+      const map = new Map(), byId = new Map();
       for (const item of items) {
+        byId.set(item.id,item);
         if (item.owner == null) continue;
         const key = String(item.owner);
         const bucket = map.get(key);
         if (bucket) bucket.push(item); else map.set(key, [item]);
       }
-      ownerBuckets = { items, length: items.length, map };
+      ownerBuckets = { items, length: items.length, map, byId };
     }
-    return (ownerBuckets.map.get(role.id) || []).slice();
+    return ownerBuckets;
+  }
+  function equippedFor(role) {
+    return (gearIndex().map.get(role.id) || []).slice();
   }
   function tapeCatalogFor(item, role) {
     const catalog=window.skyCurtainKnowledge?.items||[];
@@ -156,14 +165,14 @@ window.KekeRoleBuild = (() => {
     return path ? `<img class="rb-tape-art" src="${esc(path)}" alt="${esc(catalog.name)}">` : '<span class="rb-muted">空幕图片待匹配</span>';
   }
 
-  function board(role, drives) {
+  function board(role, drives, numbered=false) {
     if (!Array.isArray(role.native.board) || !role.native.board.length) return '<div class="rb-board-empty">该角色盘面尚未识别</div>';
     const active = new Set(role.native.board.map(([r, c]) => `${r}:${c}`)), occupied = new Map();
     drives.forEach((item, index) => {
       if (!item.placement || !Array.isArray(item.cells)) return;
       item.cells.forEach(([r, c]) => occupied.set(`${r + item.placement.row}:${c + item.placement.column}`, { item, index }));
     });
-    return `<div class="rb-board" role="img" aria-label="${esc(role.name)}当前已读取驱动盘面">${Array.from({ length: 25 }, (_, i) => {
+    return `<div class="rb-board" role="img" aria-label="${esc(role.name)}${tab==='game'?'方案驱动盘面':'驱动盘面'}">${Array.from({ length: 25 }, (_, i) => {
       const key = `${Math.floor(i / 5) + 1}:${i % 5 + 1}`, piece = occupied.get(key);
       return `<span class="rb-board-cell${!active.has(key) ? " is-disabled" : ""}${piece ? ` is-filled rb-piece-${piece.index % 6}` : ""}" style="grid-row:${Math.floor(i / 5)+1};grid-column:${i%5+1}" title="${esc(piece ? piece.item.label + ' · ' + piece.item.name : active.has(key) ? '空槽' : '不可用槽位')}"></span>`;
     }).join("")}${drives.map(item => {
@@ -176,7 +185,11 @@ window.KekeRoleBuild = (() => {
       const rows = item.cells.map(cell => cell[0]), columns = item.cells.map(cell => cell[1]);
       const minR = Math.min(...rows), minC = Math.min(...columns), height = Math.max(...rows)-minR+1, width = Math.max(...columns)-minC+1;
       return `<div class="rb-board-piece rb-board-outline-layer" style="grid-row:${item.placement.row+minR} / span ${height};grid-column:${item.placement.column+minC} / span ${width}" aria-hidden="true">${pieceOutline(item)}</div>`;
-    }).join('')}</div>`;
+    }).join('')}${numbered?drives.map((item,index)=>{
+      if(!item.placement || !item.cells?.length)return '';
+      const [r,c]=[...item.cells].sort(([a,b],[x,y])=>a-x || b-y)[0];
+      return `<b class="rb-piece-index" data-piece-number="${index+1}" style="grid-row:${r+item.placement.row};grid-column:${c+item.placement.column}">${index+1}</b>`;
+    }).join(''):''}</div>`;
   }
 
   function summary(items, title='当前装备属性汇总') {
@@ -200,9 +213,10 @@ window.KekeRoleBuild = (() => {
   }
 
   function proposedItems(plan) {
-    const tape=(snapshot?.items||[]).find(item=>item.id===plan.core);
+    const index=gearIndex().byId;
+    const tape=index.get(plan.core);
     const drives=plan.modules.map(position=>{
-      const item=snapshot.items.find(row=>row.id===position.id);
+      const item=index.get(position.id);
       return item ? {...item,placement:{row:position.row,column:position.column}} : null;
     }).filter(Boolean);
     return {tape,drives};
@@ -211,7 +225,7 @@ window.KekeRoleBuild = (() => {
   function planView(role, plan, saved=false) {
     const {tape,drives}=proposedItems(plan);
     const transfers=[...(tape?[tape]:[]),...drives].filter(item=>item.owner!=null&&String(item.owner)!==role.id).length;
-    return `<div class="rb-plan-context"><p>${saved?'已保存方案 · '+esc(plan.saved_at):plan.complete?'计算结果 · 推荐空幕四件套内最高分':'计算结果 · 搜索未证实最优'} · ${!saved&&plan.schemes_evaluated?`已比较 ${esc(plan.schemes_evaluated)} 种驱动组合 · `:''}${plan.exclude_others?'不使用其他角色装备':'允许转移其他角色装备'}${transfers?' · 将转移 '+transfers+' 件':''}${plan.skipped?' · '+plan.skipped+' 件数据不完整未参与':''}</p><span>下方盘面、装备、属性汇总和评分均展示此方案${saved?'':'，保存与计算不会改动游戏装备'}。</span></div>`;
+    return `<div class="rb-plan-context"><p>${saved?'已保存方案 · '+esc(formatLocalTime(plan.saved_at)):plan.complete?'计算结果 · 推荐空幕四件套内最高分':'计算结果 · 搜索未证实最优'} · ${!saved&&plan.schemes_evaluated?`已比较 ${esc(plan.schemes_evaluated)} 种驱动组合 · `:''}${plan.exclude_others?'不使用其他角色装备':'允许转移其他角色装备'}${transfers?' · 其他角色持有 '+transfers+' 件':''}${plan.skipped?' · '+plan.skipped+' 件数据不完整未参与':''}</p><span>下方盘面、装备、属性汇总和评分均展示此方案${saved?'':'，保存与计算不会改动游戏装备'}。</span></div>`;
   }
 
   function actions(role) {
@@ -306,7 +320,7 @@ window.KekeRoleBuild = (() => {
     if(tab==='game'&&!saved?.valid)return `<section class="rb-detail"><header class="rb-detail-heading"><div class="rb-selected-role">${avatar(role)}<h2>${esc(role.name)}</h2></div><div class="rb-detail-side">${deleteButton}</div></header>${actions(role)}</section>`;
     const plan=tab==='calculate'?proposal:saved;
     const { items, tapes, drives, tape, driveScores, overall } = assessment(role,plan);
-    return `<section class="rb-detail"><header class="rb-detail-heading"><div class="rb-selected-role">${avatar(role)}<div><h2>${esc(role.name)}</h2><span>${plan?(tab==='game'?'已保存方案':'计算结果预览'):'当前游戏快照'} · 空幕 ${tapes.length} / 驱动 ${drives.length}</span></div></div><div class="rb-detail-side"><div class="rb-build-metrics"><div><span>空幕毕业率</span><b>${tapes.length ? score(tape?.score) : '0.0'}<small>%</small></b></div><div><span>配装毕业率</span><b>${score(overall?.graduation)}<small>%</small></b></div><div class="rb-score-total"><span>总分</span><b>${score(overall?.total)}</b><small>/ 200</small>${gradeBadge(overall?.graduation)}</div></div>${deleteButton}</div></header>${actions(role)}<div class="rb-loadout-overview"><section class="rb-board-section"><h3>${plan?'方案驱动盘面':'当前驱动盘面'}</h3>${board(role, drives)}<p>${overall ? `已填 ${overall.filled} / ${overall.capacity} 格 · 驱动盘面 ${score(overall.driveScore)} / 100` : '读取快照中的摆放位置'}</p></section>${summary(items,plan?'方案装备属性汇总':'当前装备属性汇总')}</div><section class="rb-current-gear"><div class="rb-section-heading"><h3>${plan?'方案空幕':'当前空幕'} <span>${tapes.length} 件</span></h3></div>${tapes.map(item => gearRow(item, '空幕', tape)).join('') || '<p class="rb-muted">当前未装备空幕</p>'}<div class="rb-section-heading"><h3>${plan?'方案驱动':'当前驱动'} <span>${drives.length} 块</span></h3></div>${driveScores.map(entry => gearRow(entry.item, '驱动', entry)).join('') || '<p class="rb-muted">当前未装备驱动块</p>'}</section><details class="rb-scoring-help"><summary>评分规则与等级</summary><p>使用角色图鉴推荐：P1～P5 权重为 0.40 / 0.55 / 0.70 / 0.85 / 1.00，未推荐为 0。空幕主属性占 60%、副属性占 40%；驱动只按四条副属性的推荐适配度评分。品质系数：金色 ×1.00、紫色 ×0.80、蓝色 ×0.60，空幕主属性分、副属性分和驱动分分别乘对应品质系数。</p><p>驱动盘面分 = 各驱动评分 × 占格数之和 ÷ 盘面可用格数，空槽计 0 分。总分 = 空幕分 + 驱动盘面分，满分 200；配装毕业率 = 总分 ÷ 200。ACE ≥ 95%、S ≥ 85%、A ≥ 70%、B ≥ 50%，其余 C。</p><p>品质比例取自同词条的实际数值：空幕主属性、副属性以及同形驱动副属性，紫色约为金色的 80%，蓝色约为 60%。强化等级不另外加分，套装和实战收益不计分。推荐或读取数据不完整时显示待评分。毕业配装按可用背包装备搜索合法搭配，保存后可在游戏配装中预览并执行。</p></details>${!overall ? '<p class="rb-muted">总评暂不可用：请确认角色推荐、装备属性和盘面位置已完整读取。</p>' : ''}</section>`;
+    return `<section class="rb-detail"><header class="rb-detail-heading"><div class="rb-selected-role">${avatar(role)}<div><h2>${esc(role.name)}</h2><span>${plan?(tab==='game'?'已保存方案':'计算结果预览'):'当前游戏快照'} · 空幕 ${tapes.length} / 驱动 ${drives.length}</span></div></div><div class="rb-detail-side"><div class="rb-build-metrics"><div><span>空幕毕业率</span><b>${tapes.length ? score(tape?.score) : '0.0'}<small>%</small></b></div><div><span>配装毕业率</span><b>${score(overall?.graduation)}<small>%</small></b></div><div class="rb-score-total"><span>总分</span><b>${score(overall?.total)}</b><small>/ 200</small>${gradeBadge(overall?.graduation)}</div></div>${deleteButton}</div></header>${actions(role)}<div class="rb-loadout-overview"><section class="rb-board-section"><h3>${plan?'方案驱动盘面':'当前驱动盘面'}</h3>${board(role, drives)}<p>${overall ? `已填 ${overall.filled} / ${overall.capacity} 格 · 驱动盘面 ${score(overall.driveScore)} / 100` : '读取快照中的摆放位置'}</p></section>${summary(items,plan?'方案装备属性汇总':'当前装备属性汇总')}</div><section class="rb-current-gear"><div class="rb-section-heading"><h3>${plan?'方案空幕':'当前空幕'} <span>${tapes.length} 件</span></h3></div>${tapes.map(item => gearRow(item, '空幕', tape)).join('') || '<p class="rb-muted">当前未装备空幕</p>'}<div class="rb-section-heading"><h3>${plan?'方案驱动':'当前驱动'} <span>${drives.length} 块</span></h3></div>${driveScores.map(entry => gearRow(entry.item, '驱动', entry)).join('') || '<p class="rb-muted">当前未装备驱动块</p>'}</section><details class="rb-scoring-help"><summary>评分规则与等级</summary><p>使用角色图鉴推荐：P1～P5 权重为 0.40 / 0.55 / 0.70 / 0.85 / 1.00，未推荐为 0。空幕主属性占 60%、副属性占 40%；驱动只按四条副属性的推荐适配度评分。品质系数：金色 ×1.00、紫色 ×0.80、蓝色 ×0.60，空幕主属性分、副属性分和驱动分分别乘对应品质系数。</p><p>驱动盘面分 = 各驱动评分 × 占格数之和 ÷ 盘面可用格数，空槽计 0 分。总分 = 空幕分 + 驱动盘面分，满分 200；配装毕业率 = 总分 ÷ 200。ACE ≥ 95%、S ≥ 85%、A ≥ 70%、B ≥ 50%，其余 C。</p><p>品质比例取自同词条的实际数值：空幕主属性、副属性以及同形驱动副属性，紫色约为金色的 80%，蓝色约为 60%。强化等级不另外加分，套装和实战收益不计分。推荐或读取数据不完整时显示待评分。毕业配装按可用背包装备搜索合法搭配，保存后可在游戏配装中查看方案。</p></details>${!overall ? '<p class="rb-muted">总评暂不可用：请确认角色推荐、装备属性和盘面位置已完整读取。</p>' : ''}</section>`;
   }
 
   function paint() {
@@ -316,10 +330,10 @@ window.KekeRoleBuild = (() => {
     const owned = roles(), visible=tab==='game'?owned.filter(role=>Object.prototype.hasOwnProperty.call(snapshot?.saved_plans||{},role.id)):owned, filtered = visible.filter(role => nameKey(role.name).includes(nameKey(query)) || nameKey(role.data?.id).includes(nameKey(query)));
     if (!filtered.some(role => role.id === selectedRoleId) && !(loading && selectedRoleId)) { clearCalculation();selectedRoleId = filtered[0]?.id || ""; }
     const selected = filtered.find(role => role.id === selectedRoleId);
-    panel.innerHTML = `<header class="rb-header"><h1 id="userRoleBuildPlusTitle">配装</h1><nav class="user-role-build-tabs rb-tabs" aria-label="角色配装功能"><button type="button" data-role-build-tab="calculate" aria-pressed="${tab === 'calculate'}">计算配装</button><button type="button" data-role-build-tab="game" aria-pressed="${tab === 'game'}">游戏配装</button></nav><div class="rb-account"><span class="rb-status-dot${snapshot?.ready ? ' is-ready' : ''}"></span>${esc(snapshot?.account_uid ? 'UID ' + snapshot.account_uid : '尚未读取 UID')}<small>角色配装 PLUS</small><button type="button" class="rb-button" data-role-unlock-all ${!snapshot?.account_uid||!roleLocks().size||loading||actionBusy||job?.running?'disabled':''}>解锁全部</button></div></header><div class="rb-toolbar"><label class="rb-search"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input type="search" data-role-search aria-label="${tab==='game'?'搜索已保存方案的角色':'搜索已读取的持有角色'}" placeholder="${tab==='game'?'搜索已保存方案的角色':'搜索已读取的持有角色'}" value="${esc(query)}"></label><button class="rb-button" type="button" data-role-refresh ${loading ? 'disabled' : ''}>${loading ? '载入中…' : '刷新快照'}</button><button class="rb-button rb-button-primary" type="button" data-go-read ${nativeReadBusy || !window.KekeVision?.isRiskModeEnabled()?'disabled':''} title="${window.KekeVision?.isRiskModeEnabled()?'读取当前游戏账号数据':'请先在读取数据中启用风险模式'}">${nativeReadBusy?'DLL读取中…':'读取游戏数据'}</button></div>${globalNotice?`<p class="rb-action-notice rb-global-notice" role="status">${esc(globalNotice)}</p>`:''}<div class="rb-roster-heading"><span>${tab==='game'?'已保存方案':'已持有角色'} <b>${visible.length}</b></span><small>${tab==='game'?'仅显示当前账号已保存方案的角色':'仅显示当前账号游戏快照中的角色'}</small></div><div class="rb-roster" aria-label="${tab==='game'?'已保存方案的角色':'已读取的持有角色'}">${filtered.map(role => {
+    panel.innerHTML = `<header class="rb-header"><h1 id="userRoleBuildPlusTitle">配装</h1><nav class="user-role-build-tabs rb-tabs" aria-label="角色配装功能"><button type="button" data-role-build-tab="calculate" aria-pressed="${tab === 'calculate'}">计算配装</button><button type="button" data-role-build-tab="game" aria-pressed="${tab === 'game'}">游戏配装</button></nav><div class="rb-account"><span class="rb-status-dot${snapshot?.ready ? ' is-ready' : ''}"></span>${esc(snapshot?.account_uid ? 'UID ' + snapshot.account_uid : '尚未读取 UID')}<small>角色配装 PLUS</small><button type="button" class="rb-button" data-role-unlock-all ${!snapshot?.account_uid||!roleLocks().size||loading||actionBusy||job?.running?'disabled':''}>解锁全部</button></div></header><div class="rb-toolbar"><label class="rb-search"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input type="search" data-role-search aria-label="${tab==='game'?'搜索已保存方案的角色':'搜索已读取的持有角色'}" placeholder="${tab==='game'?'搜索已保存方案的角色':'搜索已读取的持有角色'}" value="${esc(query)}"></label><button class="rb-button" type="button" data-role-refresh ${loading ? 'disabled' : ''}>${loading ? '载入中…' : '刷新本机快照'}</button><button class="rb-button rb-button-primary" type="button" data-go-read ${nativeReadBusy || !window.KekeVision?.isRiskModeEnabled()?'disabled':''} title="${window.KekeVision?.isRiskModeEnabled()?'读取当前游戏账号数据':'请先在读取数据中启用风险模式'}">${nativeReadBusy?'DLL读取中…':'读取游戏数据'}</button></div>${globalNotice?`<p class="rb-action-notice rb-global-notice" role="status">${esc(globalNotice)}</p>`:''}<div class="rb-roster-heading"><span>${tab==='game'?'已保存方案':'已持有角色'} <b>${visible.length}</b></span><small>${tab==='game'?'仅显示当前账号已保存方案的角色':'仅显示当前账号游戏快照中的角色'}</small></div><div class="rb-roster" aria-label="${tab==='game'?'已保存方案的角色':'已读取的持有角色'}">${filtered.map(role => {
       const saved=snapshot?.saved_plans?.[role.id]; const result = assessment(role,tab==='game'?(saved?.valid?saved:null):(role.id===selectedRoleId?proposal:null)).overall;
       return `<button type="button" class="rb-role-card" data-cassette-score-role="${esc(role.id)}" aria-pressed="${role.id === selectedRoleId}">${avatar(role)}${roleLocks().has(role.id)?`<span class="rb-role-lock-badge" title="当前角色装备已锁定" aria-label="装备已锁定">${lockIcon()}</span>`:''}<span><b>${esc(role.name)}</b><small>${tab==='game'&&!saved?.valid?'方案需重新计算':result ? '总分 ' + score(result.total) + ' · ' + result.grade : role.cassette ? '待评分' : '推荐待配置'}</small></span><i aria-hidden="true"></i></button>`;
-    }).join('') || `<div class="rb-empty">${loading ? '正在载入当前账号角色…' : !snapshot?.ready ? esc(message || snapshot?.message || '请先读取游戏数据，载入已持有角色。') : tab==='game' ? (visible.length?'没有匹配的已保存方案':'暂无已保存方案，请先在计算配装中计算并保存。') : owned.length ? '没有匹配的已持有角色' : '该快照未包含持有角色，请重新读取游戏数据。'}</div>`}</div>${selected ? details(selected) : ''}<footer class="rb-source">${snapshot?.ready ? `已保存快照 · ${esc(snapshot.saved_at || '时间未记录')} · ${esc(snapshot.equipment_count ?? snapshot.items?.length ?? 0)} 件装备` : esc(message || '角色和装备均使用本机账号读取快照')}</footer>`;
+    }).join('') || `<div class="rb-empty">${loading ? '正在载入当前账号角色…' : !snapshot?.ready ? esc(message || snapshot?.message || '请先读取游戏数据，载入已持有角色。') : tab==='game' ? (visible.length?'没有匹配的已保存方案':'暂无已保存方案，请先在计算配装中计算并保存。') : owned.length ? '没有匹配的已持有角色' : '该快照未包含持有角色，请重新读取游戏数据。'}</div>`}</div>${selected ? details(selected) : ''}<footer class="rb-source">${snapshot?.ready ? `已保存快照 · ${esc(formatLocalTime(snapshot.saved_at))} · ${esc(snapshot.equipment_count ?? snapshot.items?.length ?? 0)} 件装备` : esc(message || '角色和装备均使用本机账号读取快照')}</footer>`;
     const roster = panel.querySelector('.rb-roster');
     if (roster) roster.scrollLeft = rosterScrollLeft;
     panel.querySelector('[data-role-unlock-all]')?.addEventListener('click',unlockAllRoles);
@@ -361,7 +375,9 @@ window.KekeRoleBuild = (() => {
         globalNotice = status.job.message;
       }
       accountProfiles = status.account_profiles || [];
-      account = status.config?.native_account || ""; const nativeProfile = accountProfiles.find(profile => profile.account === account); if (!nativeProfile?.uid) throw Error("尚无最近一次内存读取确认的游戏 UID。请先读取当前游戏账号的数据。");
+      account = status.config?.native_account || "";
+      const nativeProfile = accountProfiles.find(profile => profile.account === account);
+      if (!nativeProfile?.uid) throw Error("尚无已绑定 UID 的原生装备快照。请核对本机账号资料。");
       if (status.job?.running || status.native_operation) throw Error("正在读取或操作装备，请完成后刷新快照。");
       const data = await request("/inventory/equipment/inspect", { account }, status.token);
       if (current !== generation) return;

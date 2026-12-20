@@ -164,7 +164,7 @@ const { chromium } = require(process.env.KEKE_PLAYWRIGHT_MODULE || "playwright")
         const response=value=>new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json'}});
         if(url.endsWith('/inventory/status')){
           if(window.__failBuildStatus){window.__failBuildStatus--;throw Error('模拟进度临时断连');}
-          return response({token:'test-token',config:{native_account:info.account},account_profiles:[{account:info.account,uid:info.account_uid}],equipment_job:window.__buildJob});
+          return response({token:'test-token',live_uid_check_available:true,config:{native_account:info.account},account_profiles:[{account:info.account,uid:info.account_uid}],equipment_job:window.__buildJob});
         }
         if(url.endsWith('/inventory/equipment/inspect'))return response(window.__buildInfo);
         if(url.endsWith('/inventory/equipment/save-build')){

@@ -39,12 +39,12 @@ def validate_domain(kind, value):
     return value
 
 
-def migrate_document(document):
-    """Read-time v1 compatibility. Never rewrites an existing user file."""
+def migrate_document(document, *, copy_input=True):
+    """Only a freshly decoded, privately owned document may skip the copy."""
     version=document.get('schema_version')
     if type(version) is not int or version not in (1,SCHEMA_VERSION):
         raise ValueError('库存文件来自不支持的版本，原文件已保留')
-    result=deepcopy(document)
+    result=deepcopy(document) if copy_input else document
     if version==SCHEMA_VERSION:
         if not isinstance(result.get('inventory'),dict):
             raise ValueError('库存文件缺少自有契约数据')

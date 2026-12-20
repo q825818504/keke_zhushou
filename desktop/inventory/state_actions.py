@@ -179,6 +179,7 @@ class EquipmentStateActions:
             self.plan = None
             if self.now() - plan['created'] > PLAN_TTL_SECONDS:
                 raise ValueError('状态操作预览已过期，请重新生成')
+            self.inventory.require_account_uid(plan.get('account'))
             self.stop.clear()
             self.inventory.native_operation = 'equipment-state'
             action = '锁定' if plan['field'] == 'locked' and plan['target'] else (

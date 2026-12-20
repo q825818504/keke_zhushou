@@ -60,7 +60,8 @@ def build(target, dist=None, layout='onefile', app_version='1.0',app_revision=0,
         data += [str(ROOT/'desktop/assets'/name)+';assets' for name in ('mint-avatar.ico','mint-avatar.png')]
         data += [str(ROOT/'desktop/inventory'/name)+';inventory'
                  for name in ('equipment-layouts.json', 'equipment-projection-catalog.json')]
-        data += [str(ROOT/'desktop/inventory/account_uid_reader/native/KekeNativeReader.dll')+';inventory/account_uid_reader/native']
+        # Do not bundle the legacy OpenProcess/ReadProcessMemory UID helper.
+        # Native collection must stay on the NTE Core RPC path.
         cleanup_identity=ROOT/'desktop/native/cleanup-identity.json'
         if native_decomposition:
             if not cleanup_identity.is_file(): raise ValueError('请先构建原生分解测试组件')

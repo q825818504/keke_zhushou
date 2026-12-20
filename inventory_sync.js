@@ -20,30 +20,48 @@ window.KekeInventory = (() => {
     }
     return response.json();
   }
-  async function refresh(account) {
+  const snapshotPath=(account,source)=>'/inventory/snapshot?account='+encodeURIComponent(account)+'&source='+encodeURIComponent(source);
+  async function refresh(account,poll=false) {
+    if(poll && panel()?.hidden)return;
     if (busy) { if (account) pendingAccount=account; return; }
     busy = true;
+    clearTimeout(timer);
     try {
-      const wasRunning = status?.job?.running;
+      const previous = status?.job, wasRunning = previous?.running;
       const next = await request('/inventory/status');
       status = next;
-      const candidateAccount = account || (status.job.running ? status.config.account : viewedAccount) || status.config.account;
+      const candidateAccount = account || viewedAccount || status.config.account;
       const profiles = status.account_profiles || [];
       viewedAccount = profiles.some(profile => profile.account === candidateAccount)
         ? candidateAccount
         : status.config.native_account || profiles[0]?.account || candidateAccount;
-      snapshot = await request('/inventory/snapshot?account=' + encodeURIComponent(viewedAccount) + '&source=' + encodeURIComponent(selectedSource));
-      ocrBatch=snapshot.selected_source?.startsWith('ocr:') ? await request('/vision/batch?account='+encodeURIComponent(viewedAccount)+'&id='+snapshot.selected_source.slice(4)) : null;
+      // Poll the small job state while reading. Fetch records only when a
+      // category was saved, on completion, or for an explicit user refresh.
+      const sameJob=poll && wasRunning && next.job.running && previous.account===next.job.account
+        && snapshot.account===viewedAccount && !next.vision_job?.running;
+      const newData=sameJob && next.job.account===viewedAccount && Object.entries(next.job.domains||{})
+        .some(([kind,row])=>row.state==='saved' && previous.domains?.[kind]?.state!=='saved');
+      if(!sameJob || newData){
+        const target=viewedAccount, source=selectedSource;
+        const result=await request(snapshotPath(target,source)+'&view=backpack');
+        const evidence=result.selected_source?.startsWith('ocr:') ? await request('/vision/batch?account='+encodeURIComponent(target)+'&id='+result.selected_source.slice(4)) : null;
+        if(target!==viewedAccount || source!==selectedSource)return;
+        snapshot=result;ocrBatch=evidence;
+      }else if(!message && JSON.stringify(previous.domains)===JSON.stringify(next.job.domains)){
+        return;
+      }
       message = '';
       const focused=document.activeElement, root=panel();
       // Background initial refresh must not replace a field or button between typing and clicking.
       const editing=!account && !wasRunning && !status.job.running && root?.contains(focused) && focused.matches('input,select,textarea,button');
       if (!editing) paint();
-      if (status.job.running || status.vision_job?.running) {
-        clearTimeout(timer); timer = setTimeout(() => refresh(),1000);
-      } else if (wasRunning) window.dispatchEvent(new Event('keke-inventory-synced'));
+      if (!status.job.running && wasRunning) window.dispatchEvent(new Event('keke-inventory-synced'));
     } catch(error) { message = error.message; paint(); }
-    finally { busy = false; if (pendingAccount) { const requested=pendingAccount; pendingAccount=null; refresh(requested); } }
+    finally {
+      busy=false;
+      if (pendingAccount) { const requested=pendingAccount; pendingAccount=null; refresh(requested); }
+      else if(status?.job?.running || status?.vision_job?.running)timer=setTimeout(()=>refresh(undefined,true),1000);
+    }
   }
   window.addEventListener('keke-inventory-synced',event=>{
     if(event.detail?.account){viewedAccount=event.detail.account;noteDraft=null;uidDraft=null;selectedSource='auto';}
@@ -80,9 +98,9 @@ window.KekeInventory = (() => {
       <div class="inventory-account-controls"><label class="inventory-account-picker-label">账号资料<select id="inventoryAccountSelect" ${running || status?.vision_job?.running ? 'disabled' : ''}>${profileOptions || '<option value="" disabled selected>尚无已保存 UID 资料；请先读取游戏数据或导入截图</option>'}</select></label>
       <div class="inventory-account-edit"><div class="inventory-account-field"><label for="inventoryAccountNote">备注</label><div class="inventory-account-input-action"><input id="inventoryAccountNote" maxlength="80" value="${escape(noteDraft ?? selectedProfile?.note ?? '')}" ${!selectedProfile || running || status?.vision_job?.running ? 'disabled' : ''}><button class="ghost-button" type="button" data-account-action="save-note" ${!selectedProfile || running || status?.vision_job?.running ? 'disabled' : ''}>保存备注</button></div></div>
       <div class="inventory-account-field"><label for="inventoryAccountUID">${selectedProfile?.uid ? 'UID' : '绑定 UID'}</label><div class="inventory-account-input-action"><input id="inventoryAccountUID" inputmode="numeric" maxlength="20" value="${escape(uidDraft ?? selectedProfile?.uid ?? selectedProfile?.former_uid ?? '')}" placeholder="8–20位数字" ${!selectedProfile || selectedProfile.uid || running || status?.vision_job?.running ? 'disabled' : ''}><button class="ghost-button" type="button" data-account-action="${selectedProfile?.uid ? 'delete-account' : 'bind'}" ${!selectedProfile || running || status?.vision_job?.running ? 'disabled' : ''}>${selectedProfile?.uid ? '删除 UID 及数据' : '确认绑定 UID'}</button></div></div></div>
-      <small class="inventory-account-help">${selectedProfile?.uid ? '删除 UID 会同时删除该账号的原生快照、OCR 批次和截图、保存的配装方案，无法撤销。' : selectedProfile?.former_uid ? `此旧资料曾绑定 UID ${escape(selectedProfile.former_uid)}；不允许改绑至其他 UID。` : selectedProfile ? '这是升级前保存的旧数据。核对归属后输入 UID，完成绑定前不会用于配装。' : '原生读取会自动识别 UID；截图导入需先手动输入 UID。'}</small></div>
+      <small class="inventory-account-help">${selectedProfile?.uid ? '删除 UID 会同时删除该账号的原生快照、OCR 批次和截图、保存的配装方案，无法撤销。' : selectedProfile?.former_uid ? `此旧资料曾绑定 UID ${escape(selectedProfile.former_uid)}；不允许改绑至其他 UID。` : selectedProfile ? '这是升级前保存的旧数据。核对归属后输入 UID，完成绑定前不会用于配装。' : '手动绑定 UID 仅用于区分本机账号资料，无法核实当前登录账号。'}</small></div>
       <div class="inventory-actions"><button class="ghost-button" data-inventory="load" ${!status?'disabled':''}>查看此账号</button><button class="primary-button" data-inventory="read">读取新数据</button>${ocrBatch?'<button class="ghost-button" data-inventory="diagnostics">查看扫描诊断 / 重试</button>':''}<span class="inventory-status" data-tone="${message?stateTone(message):'info'}" role="status" aria-live="polite" aria-atomic="true"><span class="inventory-status-icon" aria-hidden="true"></span>${escape(message || '原生库存与扫描结果按账号保存，可切换查看。')}</span></div>
-      <p class="inventory-hint">同一标签的 DLL 原生读取更新上次原生快照；截图与扫描每次独立保存，不覆盖旧批次。增量、离线和中断扫描显示已识别数量。未观察到的装备状态保持未知；角色、材料、队伍和环境显示各自保存的快照。</p></section>
+      <p class="inventory-hint">同一标签的 DLL 原生读取更新上次原生快照，仅通过 NTE Core RPC 工作；截图与扫描每次独立保存，不覆盖旧批次。增量、离线和中断扫描显示已识别数量。未观察到的装备状态保持未知；角色、材料、队伍和环境显示各自保存的快照。</p></section>
       <div class="inventory-summaries">${summaries.map(item => {
         const data = snapshot.inventory?.[item.kind];
         const job = status?.job?.account===account && !ocrBatch ? status.job.domains?.[item.kind] : null;
@@ -169,8 +187,19 @@ window.KekeInventory = (() => {
       const button = event.target.closest('[data-inventory]'); if (!button) return;
       const action = button.dataset.inventory;
       if (action==='export') {
-        const blob = new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}), url=URL.createObjectURL(blob), anchor=document.createElement('a');
-        anchor.href=url; anchor.download='可可助手账号数据.json'; anchor.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); return;
+        button.disabled=true;
+        try{
+          const shown=snapshot;
+          const full=await request(snapshotPath(account,shown.selected_source));
+          if(snapshot!==shown || full.account!==account || full.selected_source!==shown.selected_source ||
+              full.account_uid!==shown.account_uid || Object.keys(full.inventory||{}).length!==Object.keys(shown.inventory||{}).length ||
+              Object.entries(shown.inventory||{}).some(([key,domain])=>!full.inventory?.[key] || domain.saved_at!==full.inventory[key].saved_at))
+            throw Error('账号或快照已更新，请重新查看后再导出。');
+          const blob = new Blob([JSON.stringify(full,null,2)],{type:'application/json'}), url=URL.createObjectURL(blob), anchor=document.createElement('a');
+          anchor.href=url; anchor.download='可可助手账号数据.json'; anchor.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }catch(error){message=error.message;paint();}
+        finally{button.disabled=false;}
+        return;
       }
       if (action==='previous' || action==='next') { page+=action==='next'?1:-1; paint(); return; }
       const selectedAccount = root.querySelector('#inventoryAccountSelect')?.value || account;

@@ -88,6 +88,38 @@ class NotReadyCore(FakeCore):
 
 
 class InventoryTests(unittest.TestCase):
+    def test_local_snapshot_isolated_reads_and_byte_exact_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            service = InventoryService(tmp)
+            path = service._path('A')
+            original = {'schema_version':2,'account':'A','inventory':{},'domains':{'items':{'rows':[1]}}}
+            path.write_bytes(json.dumps(original, indent=2).encode())
+            result=service.load('A')
+            result['domains']['items']['rows'].clear()
+            self.assertEqual(service.load('A'),original)
+            isolated=migrate_document(original)
+            isolated['domains']['items']['rows'].clear()
+            self.assertEqual(service.load('A'),original)
+            service._backup_snapshot(path)
+            previous = path.with_suffix('.previous.json')
+            self.assertEqual(path.read_bytes(),previous.read_bytes())
+            good=previous.read_bytes()
+            with patch('inventory.service.shutil.copyfile',side_effect=OSError('disk full')):
+                with self.assertRaises(OSError):service._backup_snapshot(path)
+            self.assertEqual(previous.read_bytes(),good)
+            self.assertFalse(list(Path(tmp).glob('*.tmp')))
+
+    def test_elapsed_status_uses_monotonic_clock_and_stops_after_sync(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            service=InventoryService(tmp)
+            service.job.update(running=True)
+            service._sync_started=100.5
+            with patch('inventory.service.time.monotonic',return_value=166.6):
+                self.assertEqual(service.status()['job']['elapsed_seconds'],66)
+            self.assertNotIn('elapsed_seconds',service.job)
+            service.job.update(running=False,elapsed_seconds=93)
+            self.assertEqual(service.status()['job']['elapsed_seconds'],93)
+
     def test_real_stdio_transport_and_cleanup(self):
         with tempfile.TemporaryDirectory() as tmp:
             fixture=Path(tmp)/'rpc.py'
@@ -193,10 +225,42 @@ class InventoryTests(unittest.TestCase):
             adapter=NteAdapter(core_factory=lambda *args:FakeCore(),pid_reader=lambda:123)
             adapter.root=Path(tmp);adapter.executable=Path('not-executed')
             service=InventoryService(tmp);service.job={'running':True,'domains':{}}
-            service._run(adapter,'旧标签')
+            with patch.object(adapter,'open') as open_session:
+                service._run(adapter,'旧标签')
+            open_session.assert_not_called()
             self.assertIn('UID',service.status()['job']['message'])
             self.assertEqual(service.job['outcome'], 'error')
             self.assertEqual(list(Path(tmp).glob('account-*.json')),[])
+
+    def test_native_read_uses_manual_bound_uid_without_process_reader(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            service = InventoryService(tmp)
+            profile = service.accounts.resolve_uid('123456789012')
+            core = FakeCore()
+            adapter = NteAdapter(core_factory=lambda *args: core, pid_reader=lambda:123)
+            adapter.root = Path(tmp)
+            adapter.executable = Path('not-executed')
+            service.job = {'running':True,'domains':{}}
+            service._run(adapter, profile['account'])
+            self.assertEqual(service.job['outcome'], 'success')
+            self.assertEqual(service.load(profile['account'])['account_uid'], '123456789012')
+            self.assertEqual(set(service.load(profile['account'])['inventory']), set(DOMAINS))
+
+    def test_binding_change_cannot_commit_to_another_local_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            service=InventoryService(tmp)
+            service.bind_account_uid('local','123456789012')
+            class ChangedBinding(FakeCore):
+                def call(inner,method,params,check=lambda:None,timeout=15):
+                    if method=='native.snapshot.refresh':
+                        service.accounts.profiles['local']['uid']='123456789013'
+                    return super().call(method,params,check,timeout)
+            adapter=NteAdapter(core_factory=lambda *args:ChangedBinding(),pid_reader=lambda:123)
+            adapter.root=Path(tmp);adapter.executable=Path('not-executed')
+            service.job={'running':True,'domains':{}}
+            with patch('diagnostics.failure'):service._run(adapter,'local')
+            self.assertIn('本机 UID 绑定已变化',service.job['message'])
+            self.assertFalse(service._path('local').exists())
 
     def run_sync(self, service, core, wait=None):
         adapter = NteAdapter(core_factory=lambda *args:core, pid_reader=lambda:123)
@@ -345,6 +409,15 @@ class InventoryTests(unittest.TestCase):
             base='http://127.0.0.1:'+str(server.server_port)
             try:
                 status=json.load(urlopen(base+'/inventory/status'))
+                self.assertFalse(status['live_uid_check_available'])
+                self.run_sync_for_view_fixture(service)
+                light=json.load(urlopen(base+'/inventory/snapshot?account=local&view=backpack'))
+                full=json.load(urlopen(base+'/inventory/snapshot?account=local'))
+                self.assertEqual(light['inventory'],full['inventory'])
+                self.assertNotIn('domains',light)
+                self.assertNotIn('native_sessions',light)
+                self.assertEqual(len(full['domains']['equipment']['rows']),65)
+                self.assertEqual(light['selected_source'], 'native')
                 self.assertIn('token',status)
                 for headers in ({},{'Origin':'http://evil.test','X-Keke-Inventory':status['token']},{'Origin':base,'X-Keke-Inventory':'wrong'}):
                     with self.assertRaises(HTTPError) as error:urlopen(Request(base+'/inventory/cancel',data=b'{}',headers={'Content-Type':'application/json',**headers}))
@@ -354,5 +427,14 @@ class InventoryTests(unittest.TestCase):
                 for path in ('/api/git/status','/desktop/inventory/service.py','/../.git/config'):
                     with self.assertRaises(HTTPError):urlopen(base+path)
             finally:server.shutdown();server.server_close()
+
+    def run_sync_for_view_fixture(self,service):
+        service.bind_account_uid('local','123456789012')
+        adapter=NteAdapter(core_factory=lambda *args:FakeCore(),pid_reader=lambda:123)
+        adapter.root=service.directory
+        adapter.executable=Path('not-executed')
+        service.job={'running':True,'domains':{}}
+        service._run(adapter,'local')
+        self.assertEqual(service.job['outcome'],'success')
 
 if __name__=='__main__':unittest.main(verbosity=2)

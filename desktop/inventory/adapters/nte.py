@@ -251,10 +251,12 @@ class NteAdapter:
         if self.provider is not None and provider!=self.provider:
             raise SessionChanged('游戏会话已变化，停止本次同步')
         self.provider=provider
+        # This is only a process identity check. The user runtime no longer
+        # performs any process-memory UID probing.
         current_pid=self.pid_reader()
         if current_pid!=self.pid:
             diagnostics.event('原生读取期间游戏进程变化',expected_pid=self.pid,actual_pid=current_pid,domain=kind)
-            raise SessionChanged('游戏进程已变化，停止本次同步')
+            raise SessionChanged('游戏进程已变化，停止读取')
         snapshot['saved_at']=datetime.now(timezone.utc).isoformat()
         snapshot['core_version']=self.core.hello.get('core_version')
         if kind == 'characters':

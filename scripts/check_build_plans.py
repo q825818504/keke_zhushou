@@ -67,6 +67,37 @@ class BuildPlanTests(unittest.TestCase):
         self.assertFalse(self.service.thread.is_alive())
         self.assertEqual(self.service.status()['state'],'verified',self.service.status())
 
+    def test_manual_bound_uid_enables_saved_plan_auto_equip(self):
+        self.inventory.uid_reader=None
+        self.assertFalse(self.inventory.status()['live_uid_check_available'])
+        self.assertTrue(self.save()['valid'])
+        self.assertTrue(self.service.inspect('A')['saved_plans']['1003']['valid'])
+        unequip=self.service.preview('A',[1003],['drive'])
+        self.assertTrue(unequip['token'])
+        preview=self.service.preview_saved('A',1003)
+        self.assertTrue(preview.get('execution_mode')=='one_key')
+        self.execute(preview)
+        self.assertEqual(self.service.status()['state'],'verified')
+        self.assertTrue(self.world.calls)
+
+    def test_manual_bound_uid_rejects_snapshot_from_another_process_or_uid(self):
+        self.inventory.uid_reader=None
+        self.save()
+        preview=self.service.preview_saved('A',1003)
+        self.world.pid=999
+        self.service.start(preview['token']); self.service.thread.join(5)
+        self.assertEqual(self.service.status()['state'],'error')
+        self.assertIn('当前游戏进程',self.service.status()['message'])
+        self.assertEqual(self.world.calls,[])
+        self.world.pid=123
+        stored=self.inventory.load('A'); stored['account_uid']='999999999999'
+        self.inventory._write(self.inventory._path('A'),stored)
+        preview=self.service.preview_saved('A',1003)
+        self.service.start(preview['token']); self.service.thread.join(5)
+        self.assertEqual(self.service.status()['state'],'error')
+        self.assertIn('UID',self.service.status()['message'])
+        self.assertEqual(self.world.calls,[])
+
     def test_handles_refresh_and_service_restart(self):
         old=self.save();self.assertEqual(self.world.calls,[])
         self.service=EquipmentService(self.inventory,adapter_factory=self.world.adapter,

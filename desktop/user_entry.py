@@ -4,7 +4,6 @@ import json
 import sys
 from pathlib import Path
 from inventory.service import InventoryService
-from inventory.account_uid_reader import read_uid as read_game_uid
 from vision.service import VisionService
 from native.components import ComponentManager
 from runtime import APP_DATA, UPDATE_DATA, BUNDLE, guarded, launch_window, public_server, single_instance, local_workspace
@@ -104,8 +103,10 @@ def main():
     root = BUNDLE / "public" if (BUNDLE / "public").exists() else Path(__file__).resolve().parents[1] / "build/desktop/public"
     vision = VisionService(APP_DATA / "vision-scans")
     components = ComponentManager(APP_DATA / "native-components")
-    inventory = InventoryService(APP_DATA / "player-inventory", components=components, vision=vision,
-                                uid_reader=read_game_uid)
+    # Native collection stays on the bundled NTE Core RPC channel. The legacy
+    # UID helper used OpenProcess/ReadProcessMemory and is intentionally not
+    # part of the user runtime. Account UID is supplied through manual binding.
+    inventory = InventoryService(APP_DATA / "player-inventory", components=components, vision=vision)
     server = public_server(root, 0 if args.smoke_report else 8767, workspace=local_workspace if configuration is None else None,
                            inventory=inventory, vision=vision,configuration=configuration,startup_warning=startup_warning)
     launch_window("可可助手", "user", server, report=args.smoke_report, screenshot=args.screenshot, smoke_js=SMOKE)

@@ -4,7 +4,9 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
 import threading
+import time
 import diagnostics
 from .adapters import create_adapter, SessionChanged
 from .contract import SCHEMA_VERSION, DOMAIN_NAMES, migrate_document, validate_domain
@@ -40,6 +42,7 @@ class InventoryService:
         self.active_adapter = None
         self.native_operation = None
         self.job = {'running':False, 'message':'尚未开始同步', 'domains':{}}
+        self._sync_started = None
         from .equipment import EquipmentService
         self.equipment = EquipmentService(self)
         from .management import BackpackManagement
@@ -81,7 +84,7 @@ class InventoryService:
 
     def load(self, account):
         try:
-            return migrate_document(json.loads(self._path(account).read_text(encoding='utf-8')))
+            return migrate_document(json.loads(self._path(account).read_bytes()), copy_input=False)
         except FileNotFoundError:
             return {'schema_version':SCHEMA_VERSION,'account':account,'domains':{},'inventory':{}}
 
@@ -180,12 +183,33 @@ class InventoryService:
         finally:
             temporary.unlink(missing_ok=True)
 
+    def _backup_snapshot(self, path):
+        """Preserve the last validated on-disk snapshot without re-encoding it."""
+        previous = path.with_suffix('.previous.json')
+        temporary = previous.with_suffix('.' + secrets.token_hex(6) + '.tmp')
+        try:
+            shutil.copyfile(path, temporary)
+            os.replace(temporary, previous)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def require_account_uid(self, account):
+        """Return the local profile UID; manual binding is the trust anchor on the user runtime."""
+        profile = self.accounts.get(account)
+        if not profile or not profile.get('uid'):
+            raise ValueError('此账号资料尚未绑定游戏UID；先读取游戏数据或手动绑定后再装配')
+        return validate_uid(profile['uid'])
+
     def status(self):
         with self.lock:
             config = {key:value for key,value in self.config.items() if key!='folder'}
             profiles = self.accounts.list_profiles(config.get('native_account'))
             selected = self.accounts.get(config.get('account'))
-            return json.loads(json.dumps({'config':config, 'job':self.job, 'native_operation':self.native_operation,
+            job = dict(self.job)
+            if job['running'] and self._sync_started is not None:
+                job['elapsed_seconds'] = int(time.monotonic() - self._sync_started)
+            return json.loads(json.dumps({'config':config, 'job':job, 'native_operation':self.native_operation,
+                'live_uid_check_available':callable(self.uid_reader),
                 'account_profiles':profiles, 'account_uid':selected.get('uid') if selected else None,
                 'equipment_job':self.equipment.status(), 'ui_assembly_job':self.ui_assembly.status(),
                 'state_action_job':self.state_actions.status(),
@@ -209,6 +233,9 @@ class InventoryService:
     def bind_account_uid(self, account, uid, replace_existing=False):
         with self.lock:
             self.accounts.discover_legacy()
+            # Manual binding is also the first-account bootstrap path. It never
+            # reads the game process and creates only a label-only local profile.
+            self.accounts.ensure(account)
             result = self.accounts.bind(account, uid, replace_existing)
             from . import equipment_plans
             for field in ('source', 'target', 'displaced'):
@@ -222,16 +249,38 @@ class InventoryService:
             return result
 
     def verify_live_account(self, account, pid):
-        """Fail closed before equipment RPCs if the selected UID is not live."""
-        if self.uid_reader is None:
-            return None
-        profile = self.accounts.get(account)
-        if not profile or not profile.get('uid'):
-            raise ValueError('此账号资料尚未绑定游戏UID；先读取游戏数据或手动绑定后再装配')
-        actual = validate_uid(self.uid_reader(pid))
-        if actual != profile['uid']:
-            raise ValueError('当前游戏UID与选中的账号资料不一致，未派发装备操作')
-        return actual
+        """Fail closed before equipment RPCs.
+
+        On the user runtime the UID comes from manual binding and cannot be read
+        from the game process without an external memory probe.  The guard then
+        verifies that the frozen native equipment snapshot was saved for this
+        UID, carries a consistent provider/session identity and belongs to the
+        same game process that is about to receive the RPC.  The per-plan
+        context check in EquipmentService still compares the live equipment
+        identity (pid/providerId/domainKey) against that snapshot.
+        """
+        uid = self.require_account_uid(account)
+        if callable(self.uid_reader):
+            actual = validate_uid(self.uid_reader(pid))
+            if actual != uid:
+                raise ValueError('当前游戏UID与选中的账号资料不一致，未派发装备操作')
+            return actual
+        stored = self.load(account)
+        if stored.get('account_uid') != uid:
+            raise ValueError('本机快照与账号资料的 UID 不一致，未派发装备操作')
+        raw = (stored.get('domains') or {}).get('equipment')
+        header = raw.get('header') if isinstance(raw, dict) else None
+        session = (stored.get('native_sessions') or {}).get('equipment')
+        if (not isinstance(header, dict) or not isinstance(session, dict)
+                or not session.get('provider_id')
+                or session.get('provider_id') != header.get('providerId')
+                or session.get('domain_key') != header.get('domainKey')
+                or session.get('snapshot_id') != header.get('snapshotId')
+                or session.get('revision') != header.get('revision')):
+            raise ValueError('本机快照缺少可核对的原生来源身份，未派发装备操作')
+        if type(pid) is int and pid > 0 and session.get('pid') != pid:
+            raise ValueError('本机快照与当前游戏进程不一致，请重新读取游戏数据')
+        return uid
 
     def native_busy(self):
         with self.lock:
@@ -253,7 +302,8 @@ class InventoryService:
             adapter.prepare(folder)
             self.stop.clear()
             requested_account = account.strip() if account else self.config.get('account', '默认账号')
-            self.job = {'running':True,'message':'连接游戏采集组件并确认UID…','domains':{},'account':requested_account}
+            self._sync_started = time.monotonic()
+            self.job = {'running':True,'message':'正在连接采集组件…','domains':{},'account':requested_account}
             self.thread = threading.Thread(target=self._run,args=(adapter,requested_account),daemon=True)
             self.thread.start()
             diagnostics.event('原生读取开始')
@@ -273,11 +323,15 @@ class InventoryService:
             self.check()
             with self.lock:
                 self.active_adapter = adapter
-            adapter.open(self.check)
             if self.uid_reader is None:
-                raise ValueError('无法确认当前游戏 UID，本次未保存数据。请检查内置 UID 读取组件。')
-            account_uid = validate_uid(self.uid_reader(getattr(adapter, 'pid', None)))
-            profile = self.accounts.resolve_uid(account_uid)
+                profile = self.accounts.get(account)
+                if not profile or not profile.get('uid'):
+                    raise ValueError('请先在本机资料中手动绑定 UID，本次未连接游戏。')
+                account_uid = validate_uid(profile['uid'])
+            adapter.open(self.check)
+            if self.uid_reader is not None:
+                account_uid = validate_uid(self.uid_reader(getattr(adapter, 'pid', None)))
+                profile = self.accounts.resolve_uid(account_uid)
             account = profile['account']
             with self.lock:
                 self.config['account'] = account
@@ -286,7 +340,8 @@ class InventoryService:
                 self._save_config()
                 self.job['account'] = account
                 self.job['account_uid'] = account_uid
-                self.job['message'] = '已确认当前游戏 UID，正在读取账号数据…'
+                self.job['message'] = ('使用本机绑定的 UID，正在读取账号数据…' if self.uid_reader is None
+                                       else '已核对当前游戏 UID，正在读取账号数据…')
             stored = self.load(account)
             read_for_sync = getattr(adapter, 'read_for_sync', None)
             recheck_uid = False
@@ -304,7 +359,10 @@ class InventoryService:
                 if kind not in DOMAIN_NAMES:
                     raise ValueError('采集器返回未知类别')
                 with self.lock:
-                    self.job['message'] = '正在读取：' + kind
+                    label = {'equipment':'装备库存','characters':'角色养成','items':'全部物品与材料',
+                             'team':'当前队伍','environment':'当前环境'}.get(kind, kind)
+                    suffix = '（完整扫描可能需要数分钟，请保持游戏打开）…' if kind in ('equipment','characters','items') else '…'
+                    self.job['message'] = '正在读取：' + label + suffix
                     self.job['domains'][kind] = {'state':'reading'}
                 try:
                     previous = stored.get('domains',{}).get(kind)
@@ -314,9 +372,13 @@ class InventoryService:
                         observation = read_for_sync(kind, self.check, previous, wait_for_snapshot)
                     else:
                         observation = adapter.read(kind,self.check,previous)
-                    if recheck_uid:
+                    if recheck_uid and self.uid_reader is not None:
                         if validate_uid(self.uid_reader(getattr(adapter, 'pid', None))) != account_uid:
                             raise SessionChanged('重试期间游戏 UID 已变化，已停止读取')
+                        recheck_uid = False
+                    elif recheck_uid:
+                        # Core RPC identity and snapshot revision checks remain
+                        # active. Do not perform a second process-memory probe.
                         recheck_uid = False
                     data = validate_domain(kind,observation.data)
                     if data['source']['adapter'] != adapter.adapter_id:
@@ -338,9 +400,12 @@ class InventoryService:
                         candidate['domains'].pop(kind,None)
                     with self.lock:
                         self.check()
+                        current_profile = self.accounts.get(account)
+                        if not current_profile or current_profile.get('uid') != account_uid:
+                            raise SessionChanged('本机 UID 绑定已变化，已停止保存。请核对资料归属。')
                         path = self._path(account)
                         if path.exists():
-                            self._write(path.with_suffix('.previous.json'),json.loads(path.read_text(encoding='utf-8')))
+                            self._backup_snapshot(path)
                         self._write(path,candidate)
                         stored = candidate
                         self.job['domains'][kind] = {'state':'saved','count':len(data['records'])}
@@ -367,6 +432,9 @@ class InventoryService:
                 pass
             with self.lock:
                 self.active_adapter = None
+                if self._sync_started is not None:
+                    self.job['elapsed_seconds'] = int(time.monotonic() - self._sync_started)
+                    self._sync_started = None
                 self.job['running'] = False
             diagnostics.event('原生读取结束',domains={k:v['state'] for k,v in self.job['domains'].items()})
 

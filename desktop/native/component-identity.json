@@ -19,7 +19,7 @@
     "licenses/native-capture/capture/LICENSE.txt": "230184f60bae2feaf244f10a8bac053c8ff33a183bcc365b4d8b876d2b7f4809",
     "licenses/native-capture/capture/SOURCE.md": "efbd847e2c7e7fa157beabf51b26b8216fdcc7d778e854d76fe5925abee3cf7f",
     "licenses/native-capture/capture/capture-component.json": "bfdac228f49ebd1feaf6f6221223ddae52f0114ff19dedd2ba9cb78148e9e10e",
-    "d3d12.dll": "880fb8f28e2c9ebcf0857e66aeed9aa88b30f3e7351ba0f1a57614aaecefc514",
+    "d3d12.dll": "979183ee70e8f27824f76d3b5b2b49530a34acf469681750bffb51e77b55018c",
     "plugins/NTE_PluginCombat.dll": "9861802cef4eedf42b35610e1351fb8fde3cc345219aaa99fde0a34b699c1843",
     "plugins/NTE_PluginCombat.dll.sig": "fbfeafc349158fce6429ce1294af33a2229161196b29346934694f5f3495a74c",
     "plugins/NTE_PluginUser.dll": "14f709259d73767f5e93d05cd42dbe8eaa90bcd6b786d47ec3f89bc3e21d4675",
@@ -127,7 +127,7 @@
     "licenses/native-capture/core/licenses/winresource-0.1.31/LICENSE": "3564da09711c475669c15346bb25a1530a7de683c13f4a51489c15a6d74438fa",
     "licenses/native-capture/core/licenses/zlib-rs-0.6.6/LICENSE": "e72111c52b7d96ebe25348dee19f0744f444d3c95ae6b1ecb6ccaecc5bce05ba",
     "licenses/native-capture/core/licenses/zmij-1.0.21/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-    "nte-core.exe": "03f778f2308db4e94efb08351d628af669edc121a287e535da94a8152203b787",
+    "nte-core.exe": "f0c8520ab00213997816813a49e8144658b765ada60156c75f90b0cd7df7972a",
     "plugins/NTE_PluginPerformance.dll": "d0a42cb1fe9e5fc65f128d1afa52da8a1d4cad7ba0d2eeda93bfc0f47b5a4e89",
     "plugins/NTE_PluginPerformance.dll.sig": "8435af92e7f1419d0d084e2f05f903f8beca027e0ca596f709cf630c2f94de76",
     "plugins/NTE_PluginHUD.dll": "01956a828c32b0520eae0555edbbf26f7fd40f0b82d3e2ee9daa0febe57acf80",
@@ -255,6 +255,154 @@
       "plugins/NTE_PluginPerformance.dll.sig": "f4b1ace3f494dd1128f0e9c29511a5f1f976c5c04dd5e76b916def0eb458cf0e",
       "plugins/NTE_PluginHUD.dll": "3b44220d87b77e618281aec5124476d65c54ad05a9162a34719d172c9c543b68",
       "plugins/NTE_PluginHUD.dll.sig": "ad57533f857fa79d035fef5ed5603f1ad4c1fb1105d2f012a6a6bc8f346429d8"
+    },
+    {
+      "d3d12.dll": "880fb8f28e2c9ebcf0857e66aeed9aa88b30f3e7351ba0f1a57614aaecefc514",
+      "plugins/NTE_PluginUser.dll": "14f709259d73767f5e93d05cd42dbe8eaa90bcd6b786d47ec3f89bc3e21d4675",
+      "plugins/NTE_PluginUser.dll.sig": "fa7305e3b639ab06a567ce77d329d95058c5c0e48f05b8faf816a886ad7eea2e",
+      "plugins/NTE_PluginCombat.dll": "9861802cef4eedf42b35610e1351fb8fde3cc345219aaa99fde0a34b699c1843",
+      "plugins/NTE_PluginCombat.dll.sig": "fbfeafc349158fce6429ce1294af33a2229161196b29346934694f5f3495a74c",
+      "plugins/NTE_PluginPerformance.dll": "d0a42cb1fe9e5fc65f128d1afa52da8a1d4cad7ba0d2eeda93bfc0f47b5a4e89",
+      "plugins/NTE_PluginPerformance.dll.sig": "8435af92e7f1419d0d084e2f05f903f8beca027e0ca596f709cf630c2f94de76",
+      "plugins/NTE_PluginHUD.dll": "01956a828c32b0520eae0555edbbf26f7fd40f0b82d3e2ee9daa0febe57acf80",
+      "plugins/NTE_PluginHUD.dll.sig": "f5181785841fc2c34e6975c4bbe37fb1eb4e2f1498fb11fd64cd4ee1b319b26f"
+    },
+    {
+      "d3d12.dll": "14f24cd8cb3afc663070ae8a40f42d8ccbaa7ed85d8fbfa2b8abfc5bd82bae03",
+      "plugins/NTE_PluginUser.dll": "14f709259d73767f5e93d05cd42dbe8eaa90bcd6b786d47ec3f89bc3e21d4675",
+      "plugins/NTE_PluginUser.dll.sig": "fa7305e3b639ab06a567ce77d329d95058c5c0e48f05b8faf816a886ad7eea2e",
+      "plugins/NTE_PluginCombat.dll": "9861802cef4eedf42b35610e1351fb8fde3cc345219aaa99fde0a34b699c1843",
+      "plugins/NTE_PluginCombat.dll.sig": "fbfeafc349158fce6429ce1294af33a2229161196b29346934694f5f3495a74c",
+      "plugins/NTE_PluginPerformance.dll": "d0a42cb1fe9e5fc65f128d1afa52da8a1d4cad7ba0d2eeda93bfc0f47b5a4e89",
+      "plugins/NTE_PluginPerformance.dll.sig": "8435af92e7f1419d0d084e2f05f903f8beca027e0ca596f709cf630c2f94de76",
+      "plugins/NTE_PluginHUD.dll": "01956a828c32b0520eae0555edbbf26f7fd40f0b82d3e2ee9daa0febe57acf80",
+      "plugins/NTE_PluginHUD.dll.sig": "f5181785841fc2c34e6975c4bbe37fb1eb4e2f1498fb11fd64cd4ee1b319b26f"
+    },
+    {
+      "d3d12.dll": "a294796fe5fb5d22fb7291a917ee2183844d8eaa99b8b463e25c8f41e7655f1e",
+      "plugins/NTE_PluginUser.dll": "14f709259d73767f5e93d05cd42dbe8eaa90bcd6b786d47ec3f89bc3e21d4675",
+      "plugins/NTE_PluginUser.dll.sig": "fa7305e3b639ab06a567ce77d329d95058c5c0e48f05b8faf816a886ad7eea2e",
+      "plugins/NTE_PluginCombat.dll": "9861802cef4eedf42b35610e1351fb8fde3cc345219aaa99fde0a34b699c1843",
+      "plugins/NTE_PluginCombat.dll.sig": "fbfeafc349158fce6429ce1294af33a2229161196b29346934694f5f3495a74c",
+      "plugins/NTE_PluginPerformance.dll": "d0a42cb1fe9e5fc65f128d1afa52da8a1d4cad7ba0d2eeda93bfc0f47b5a4e89",
+      "plugins/NTE_PluginPerformance.dll.sig": "8435af92e7f1419d0d084e2f05f903f8beca027e0ca596f709cf630c2f94de76",
+      "plugins/NTE_PluginHUD.dll": "01956a828c32b0520eae0555edbbf26f7fd40f0b82d3e2ee9daa0febe57acf80",
+      "plugins/NTE_PluginHUD.dll.sig": "f5181785841fc2c34e6975c4bbe37fb1eb4e2f1498fb11fd64cd4ee1b319b26f"
+    },
+    {
+      "d3d12.dll": "f57f99a26f5ae206114ac71c278d6e66495a95d91f8c954be763d62c940d863b",
+      "plugins/NTE_PluginUser.dll": "14f709259d73767f5e93d05cd42dbe8eaa90bcd6b786d47ec3f89bc3e21d4675",
+      "plugins/NTE_PluginUser.dll.sig": "fa7305e3b639ab06a567ce77d329d95058c5c0e48f05b8faf816a886ad7eea2e",
+      "plugins/NTE_PluginCombat.dll": "9861802cef4eedf42b35610e1351fb8fde3cc345219aaa99fde0a34b699c1843",
+      "plugins/NTE_PluginCombat.dll.sig": "fbfeafc349158fce6429ce1294af33a2229161196b29346934694f5f3495a74c",
+      "plugins/NTE_PluginPerformance.dll": "d0a42cb1fe9e5fc65f128d1afa52da8a1d4cad7ba0d2eeda93bfc0f47b5a4e89",
+      "plugins/NTE_PluginPerformance.dll.sig": "8435af92e7f1419d0d084e2f05f903f8beca027e0ca596f709cf630c2f94de76",
+      "plugins/NTE_PluginHUD.dll": "01956a828c32b0520eae0555edbbf26f7fd40f0b82d3e2ee9daa0febe57acf80",
+      "plugins/NTE_PluginHUD.dll.sig": "f5181785841fc2c34e6975c4bbe37fb1eb4e2f1498fb11fd64cd4ee1b319b26f"
+    },
+    {
+      "d3d12.dll": "417b275d07af7a27330962b7622423311a87b59ccce1c60ebb60b2817e8ccf24",
+      "plugins/NTE_PluginUser.dll": "14f709259d73767f5e93d05cd42dbe8eaa90bcd6b786d47ec3f89bc3e21d4675",
+      "plugins/NTE_PluginUser.dll.sig": "fa7305e3b639ab06a567ce77d329d95058c5c0e48f05b8faf816a886ad7eea2e",
+      "plugins/NTE_PluginCombat.dll": "9861802cef4eedf42b35610e1351fb8fde3cc345219aaa99fde0a34b699c1843",
+      "plugins/NTE_PluginCombat.dll.sig": "fbfeafc349158fce6429ce1294af33a2229161196b29346934694f5f3495a74c",
+      "plugins/NTE_PluginPerformance.dll": "d0a42cb1fe9e5fc65f128d1afa52da8a1d4cad7ba0d2eeda93bfc0f47b5a4e89",
+      "plugins/NTE_PluginPerformance.dll.sig": "8435af92e7f1419d0d084e2f05f903f8beca027e0ca596f709cf630c2f94de76",
+      "plugins/NTE_PluginHUD.dll": "01956a828c32b0520eae0555edbbf26f7fd40f0b82d3e2ee9daa0febe57acf80",
+      "plugins/NTE_PluginHUD.dll.sig": "f5181785841fc2c34e6975c4bbe37fb1eb4e2f1498fb11fd64cd4ee1b319b26f"
+    },
+    {
+      "d3d12.dll": "a446ac5525cfca36a36c784e8bb8c54c26a677ab5abc2a8ef185eb5ecddc091a",
+      "plugins/NTE_PluginUser.dll": "14f709259d73767f5e93d05cd42dbe8eaa90bcd6b786d47ec3f89bc3e21d4675",
+      "plugins/NTE_PluginUser.dll.sig": "fa7305e3b639ab06a567ce77d329d95058c5c0e48f05b8faf816a886ad7eea2e",
+      "plugins/NTE_PluginCombat.dll": "9861802cef4eedf42b35610e1351fb8fde3cc345219aaa99fde0a34b699c1843",
+      "plugins/NTE_PluginCombat.dll.sig": "fbfeafc349158fce6429ce1294af33a2229161196b29346934694f5f3495a74c",
+      "plugins/NTE_PluginPerformance.dll": "d0a42cb1fe9e5fc65f128d1afa52da8a1d4cad7ba0d2eeda93bfc0f47b5a4e89",
+      "plugins/NTE_PluginPerformance.dll.sig": "8435af92e7f1419d0d084e2f05f903f8beca027e0ca596f709cf630c2f94de76",
+      "plugins/NTE_PluginHUD.dll": "01956a828c32b0520eae0555edbbf26f7fd40f0b82d3e2ee9daa0febe57acf80",
+      "plugins/NTE_PluginHUD.dll.sig": "f5181785841fc2c34e6975c4bbe37fb1eb4e2f1498fb11fd64cd4ee1b319b26f"
+    },
+    {
+      "d3d12.dll": "3a98c4c7b7abbe3b046046875747c3891e7d6e199173841aadea145a0716989c",
+      "plugins/NTE_PluginUser.dll": "14f709259d73767f5e93d05cd42dbe8eaa90bcd6b786d47ec3f89bc3e21d4675",
+      "plugins/NTE_PluginUser.dll.sig": "fa7305e3b639ab06a567ce77d329d95058c5c0e48f05b8faf816a886ad7eea2e",
+      "plugins/NTE_PluginCombat.dll": "9861802cef4eedf42b35610e1351fb8fde3cc345219aaa99fde0a34b699c1843",
+      "plugins/NTE_PluginCombat.dll.sig": "fbfeafc349158fce6429ce1294af33a2229161196b29346934694f5f3495a74c",
+      "plugins/NTE_PluginPerformance.dll": "d0a42cb1fe9e5fc65f128d1afa52da8a1d4cad7ba0d2eeda93bfc0f47b5a4e89",
+      "plugins/NTE_PluginPerformance.dll.sig": "8435af92e7f1419d0d084e2f05f903f8beca027e0ca596f709cf630c2f94de76",
+      "plugins/NTE_PluginHUD.dll": "01956a828c32b0520eae0555edbbf26f7fd40f0b82d3e2ee9daa0febe57acf80",
+      "plugins/NTE_PluginHUD.dll.sig": "f5181785841fc2c34e6975c4bbe37fb1eb4e2f1498fb11fd64cd4ee1b319b26f"
+    },
+    {
+      "d3d12.dll": "42825db503d6c8387606ee7464cb2c20cd485ab7271708039b81d46e816869bc",
+      "plugins/NTE_PluginUser.dll": "14f709259d73767f5e93d05cd42dbe8eaa90bcd6b786d47ec3f89bc3e21d4675",
+      "plugins/NTE_PluginUser.dll.sig": "fa7305e3b639ab06a567ce77d329d95058c5c0e48f05b8faf816a886ad7eea2e",
+      "plugins/NTE_PluginCombat.dll": "9861802cef4eedf42b35610e1351fb8fde3cc345219aaa99fde0a34b699c1843",
+      "plugins/NTE_PluginCombat.dll.sig": "fbfeafc349158fce6429ce1294af33a2229161196b29346934694f5f3495a74c",
+      "plugins/NTE_PluginPerformance.dll": "d0a42cb1fe9e5fc65f128d1afa52da8a1d4cad7ba0d2eeda93bfc0f47b5a4e89",
+      "plugins/NTE_PluginPerformance.dll.sig": "8435af92e7f1419d0d084e2f05f903f8beca027e0ca596f709cf630c2f94de76",
+      "plugins/NTE_PluginHUD.dll": "01956a828c32b0520eae0555edbbf26f7fd40f0b82d3e2ee9daa0febe57acf80",
+      "plugins/NTE_PluginHUD.dll.sig": "f5181785841fc2c34e6975c4bbe37fb1eb4e2f1498fb11fd64cd4ee1b319b26f"
+    },
+    {
+      "d3d12.dll": "de08fd0c0abd611b14173a47df368d9fb7a4b4345dc0c817f86c8deb7d576b0f",
+      "plugins/NTE_PluginUser.dll": "14f709259d73767f5e93d05cd42dbe8eaa90bcd6b786d47ec3f89bc3e21d4675",
+      "plugins/NTE_PluginUser.dll.sig": "fa7305e3b639ab06a567ce77d329d95058c5c0e48f05b8faf816a886ad7eea2e",
+      "plugins/NTE_PluginCombat.dll": "9861802cef4eedf42b35610e1351fb8fde3cc345219aaa99fde0a34b699c1843",
+      "plugins/NTE_PluginCombat.dll.sig": "fbfeafc349158fce6429ce1294af33a2229161196b29346934694f5f3495a74c",
+      "plugins/NTE_PluginPerformance.dll": "d0a42cb1fe9e5fc65f128d1afa52da8a1d4cad7ba0d2eeda93bfc0f47b5a4e89",
+      "plugins/NTE_PluginPerformance.dll.sig": "8435af92e7f1419d0d084e2f05f903f8beca027e0ca596f709cf630c2f94de76",
+      "plugins/NTE_PluginHUD.dll": "01956a828c32b0520eae0555edbbf26f7fd40f0b82d3e2ee9daa0febe57acf80",
+      "plugins/NTE_PluginHUD.dll.sig": "f5181785841fc2c34e6975c4bbe37fb1eb4e2f1498fb11fd64cd4ee1b319b26f"
+    },
+    {
+      "d3d12.dll": "da0bbd1d8aafc06100761da58723d4b2cc140b6c0a8048b2e59f304665d38139",
+      "plugins/NTE_PluginUser.dll": "14f709259d73767f5e93d05cd42dbe8eaa90bcd6b786d47ec3f89bc3e21d4675",
+      "plugins/NTE_PluginUser.dll.sig": "fa7305e3b639ab06a567ce77d329d95058c5c0e48f05b8faf816a886ad7eea2e",
+      "plugins/NTE_PluginCombat.dll": "9861802cef4eedf42b35610e1351fb8fde3cc345219aaa99fde0a34b699c1843",
+      "plugins/NTE_PluginCombat.dll.sig": "fbfeafc349158fce6429ce1294af33a2229161196b29346934694f5f3495a74c",
+      "plugins/NTE_PluginPerformance.dll": "d0a42cb1fe9e5fc65f128d1afa52da8a1d4cad7ba0d2eeda93bfc0f47b5a4e89",
+      "plugins/NTE_PluginPerformance.dll.sig": "8435af92e7f1419d0d084e2f05f903f8beca027e0ca596f709cf630c2f94de76",
+      "plugins/NTE_PluginHUD.dll": "01956a828c32b0520eae0555edbbf26f7fd40f0b82d3e2ee9daa0febe57acf80",
+      "plugins/NTE_PluginHUD.dll.sig": "f5181785841fc2c34e6975c4bbe37fb1eb4e2f1498fb11fd64cd4ee1b319b26f"
+    },
+    {
+      "d3d12.dll": "0c2ffdba313611fd9909b9f452665225fe591f3930c6320cd986dfdffbb186a3",
+      "plugins/NTE_PluginUser.dll": "14f709259d73767f5e93d05cd42dbe8eaa90bcd6b786d47ec3f89bc3e21d4675",
+      "plugins/NTE_PluginUser.dll.sig": "fa7305e3b639ab06a567ce77d329d95058c5c0e48f05b8faf816a886ad7eea2e",
+      "plugins/NTE_PluginCombat.dll": "9861802cef4eedf42b35610e1351fb8fde3cc345219aaa99fde0a34b699c1843",
+      "plugins/NTE_PluginCombat.dll.sig": "fbfeafc349158fce6429ce1294af33a2229161196b29346934694f5f3495a74c",
+      "plugins/NTE_PluginPerformance.dll": "d0a42cb1fe9e5fc65f128d1afa52da8a1d4cad7ba0d2eeda93bfc0f47b5a4e89",
+      "plugins/NTE_PluginPerformance.dll.sig": "8435af92e7f1419d0d084e2f05f903f8beca027e0ca596f709cf630c2f94de76",
+      "plugins/NTE_PluginHUD.dll": "01956a828c32b0520eae0555edbbf26f7fd40f0b82d3e2ee9daa0febe57acf80",
+      "plugins/NTE_PluginHUD.dll.sig": "f5181785841fc2c34e6975c4bbe37fb1eb4e2f1498fb11fd64cd4ee1b319b26f"
     }
-  ]
+  ],
+  "local_compat": {
+    "game_version": "1.6",
+    "target": "0.4.8",
+    "patched_file": "d3d12.dll",
+    "scope": "NTE_PluginUser/NTE_PluginCombat read-only snapshot layout + 900s Combat snapshot timeout in loaded module + low-16-bit caller gate for SdkNativeLayout::Current + direct engine-chain GetWorld fast path; Core native.snapshot.refresh wait limit 65s -> 900s",
+    "original_sha256": "880fb8f28e2c9ebcf0857e66aeed9aa88b30f3e7351ba0f1a57614aaecefc514",
+    "patched_sha256": "979183ee70e8f27824f76d3b5b2b49530a34acf469681750bffb51e77b55018c",
+    "reason": "1.6 SdkNativeLayout compatibility at the four pinned snapshot Current() call sites; caller recognition by 16-bit return-address residue (verified collision-free across the installed plugins) instead of GetModuleHandleExW; GetWorld reads GEngine+0xc88 then +0x78 through the host's bounded ReadProcessMemory helper instead of full GObjects membership checks and VirtualQuery; one-time VirtualProtect on the two loaded Combat timeout immediates (60000 -> 900000 ms), signed plugin files and signatures on disk unchanged; RVA 0xdaa18 immediate (mov ecx, 0x41 -> 0x384) lets the pinned 1.6 Combat plugin finish complete equipment, character and all-items scans before Core request_timeout",
+    "patches": {
+      "d3d12.dll": {
+        "original_sha256": "880fb8f28e2c9ebcf0857e66aeed9aa88b30f3e7351ba0f1a57614aaecefc514",
+        "patched_sha256": "979183ee70e8f27824f76d3b5b2b49530a34acf469681750bffb51e77b55018c",
+        "scope": "NTE_PluginUser/NTE_PluginCombat read-only snapshot layout + 900s Combat snapshot timeout in loaded module + low-16-bit caller gate for SdkNativeLayout::Current + direct engine-chain GetWorld fast path",
+        "reason": "1.6 SdkNativeLayout compatibility at the four pinned snapshot Current() call sites; caller recognition by 16-bit return-address residue (verified collision-free across the installed plugins) instead of GetModuleHandleExW; GetWorld reads GEngine+0xc88 then +0x78 through the host's bounded ReadProcessMemory helper instead of full GObjects membership checks and VirtualQuery; one-time VirtualProtect on the two loaded Combat timeout immediates (60000 -> 900000 ms), signed plugin files and signatures on disk unchanged"
+      },
+      "nte-core.exe": {
+        "original_sha256": "03f778f2308db4e94efb08351d628af669edc121a287e535da94a8152203b787",
+        "patched_sha256": "f0c8520ab00213997816813a49e8144658b765ada60156c75f90b0cd7df7972a",
+        "scope": "Core native.snapshot.refresh wait limit 65s -> 900s",
+        "reason": "RVA 0xdaa18 immediate (mov ecx, 0x41 -> 0x384) lets the pinned 1.6 Combat plugin finish complete equipment, character and all-items scans before Core request_timeout"
+      }
+    },
+    "patched_files": [
+      "d3d12.dll",
+      "nte-core.exe"
+    ]
+  }
 }

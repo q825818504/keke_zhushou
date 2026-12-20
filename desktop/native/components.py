@@ -31,26 +31,15 @@ def atomic_json(path, data):
 
 def game_processes():
     if os.name != 'nt': return []
-    command = "@(Get-Process HTGame -ErrorAction SilentlyContinue | ForEach-Object { $created=$null; try{$created=$_.StartTime.ToFileTime()}catch{}; @{pid=$_.Id;path=$_.Path;created=$created} }) | ConvertTo-Json -Compress"
+    # Ask PowerShell only for PID and start time. The native user path does not
+    # open an HTGame handle or enumerate its modules. The directory remains an
+    # explicit user-selected value when the process path is unavailable.
+    command = "@(Get-Process HTGame -ErrorAction SilentlyContinue | ForEach-Object { $created=$null; try{$created=$_.StartTime.ToFileTime()}catch{}; @{pid=$_.Id;created=$created} }) | ConvertTo-Json -Compress"
     environment=dict(os.environ);environment.pop('PSModulePath',None)
     result = subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',"[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); "+command],env=environment,capture_output=True,encoding='utf-8',timeout=6,creationflags=subprocess.CREATE_NO_WINDOW)
     if result.returncode: raise ValueError('无法检查游戏进程，请以管理员身份运行助手后重试')
     values = json.loads(result.stdout or '[]')
     values=[values] if isinstance(values,dict) else values
-    # Query limited information also works when .NET Process.Path cannot inspect elevated modules.
-    kernel=ctypes.WinDLL('kernel32',use_last_error=True)
-    kernel.OpenProcess.argtypes=[ctypes.c_uint32,ctypes.c_int,ctypes.c_uint32];kernel.OpenProcess.restype=ctypes.c_void_p
-    kernel.QueryFullProcessImageNameW.argtypes=[ctypes.c_void_p,ctypes.c_uint32,ctypes.c_wchar_p,ctypes.POINTER(ctypes.c_uint32)]
-    kernel.QueryFullProcessImageNameW.restype=ctypes.c_int
-    kernel.CloseHandle.argtypes=[ctypes.c_void_p];kernel.CloseHandle.restype=ctypes.c_int
-    for value in values:
-        if value.get('path'):continue
-        handle=kernel.OpenProcess(0x1000,False,value['pid'])
-        if not handle:continue
-        try:
-            size=ctypes.c_uint32(32768);buffer=ctypes.create_unicode_buffer(size.value)
-            if kernel.QueryFullProcessImageNameW(handle,0,buffer,ctypes.byref(size)):value['path']=buffer.value
-        finally:kernel.CloseHandle(handle)
     return values
 
 class MODULEENTRY32W(ctypes.Structure):
@@ -106,7 +95,7 @@ def error_summary(error):
 
 class ComponentManager:
     def __init__(self, directory, bundle=None, process_reader=game_processes, identity=None,
-                 pipe_reader=pipe_names, module_reader=relevant_loaded_modules):
+                 pipe_reader=pipe_names, module_reader=None):
         self.directory = Path(directory)
         self.identity = identity or IDENTITY
         self.bundle = Path(bundle) if bundle else (Path(sys._MEIPASS)/'native-components' if hasattr(sys,'_MEIPASS') else Path(__file__).resolve().parents[2]/'build/native-components')
@@ -185,7 +174,10 @@ class ComponentManager:
             for process in processes:
                 pid=process.get('pid')
                 check={'pid':pid,'scan_state':'not_checked','host_state':'unknown','capture_state':'unknown','modules':[]}
-                if os.name=='nt' and isinstance(pid,int):
+                # The user runtime deliberately avoids process-module
+                # enumeration. Tests may still inject a fake module_reader for
+                # deterministic diagnostics without touching a real process.
+                if self.module_reader is not None and os.name=='nt' and isinstance(pid,int):
                     try:
                         modules=self.module_reader(pid)
                         check['scan_state']='ok'
@@ -199,7 +191,7 @@ class ComponentManager:
                 if check['scan_state']=='error':
                     issues.append(f"无法核对游戏进程 {pid} 的组件模块：{check['error']['message']}")
             successful_module_checks=[row for row in module_checks if row['scan_state']=='ok']
-            modules={'scan_state':'ok' if successful_module_checks and len(successful_module_checks)==len(module_checks) else 'partial' if successful_module_checks else 'error' if module_checks else 'not_running',
+            modules={'scan_state':'ok' if successful_module_checks and len(successful_module_checks)==len(module_checks) else 'partial' if successful_module_checks else 'error' if any(row['scan_state']=='error' for row in module_checks) else 'not_checked' if module_checks else 'not_running',
                 'host_state':'loaded' if any(row['host_state']=='loaded' for row in module_checks) else 'not_loaded' if root and successful_module_checks else 'unknown',
                 'capture_state':'loaded' if any(row['capture_state']=='loaded' for row in module_checks) else 'not_loaded' if root and successful_module_checks else 'unknown',
                 'processes':module_checks}
@@ -239,6 +231,7 @@ class ComponentManager:
             elif modules['host_state']=='not_loaded':message='游戏未从当前核对目录加载 d3d12 组件宿主；请确认目录并从原启动器重启游戏'
             elif modules['host_state']=='loaded' and modules['capture_state']=='not_loaded':message='组件宿主已加载，未检测到当前目录的采集插件或对应端点。请检查组件文件和诊断日志。'
             elif modules['host_state']=='loaded' and modules['capture_state']=='loaded':message='宿主和采集插件已加载，但未发现对应端点；详细环境状态已记录到诊断日志'
+            elif modules['scan_state']=='not_checked':message='已核对组件文件和原生命名管道；为避免接触游戏进程，未执行模块枚举'
             else:message='未发现原生端点；请核对组件文件并在部署后从原启动器重启游戏，详细状态已记录到诊断日志'
             result={'bundle_ready':not any(issue.startswith(('内置组件','无法读取内置组件')) for issue in issues),'layout':self.identity['layout'],'core_version':self.identity['core_version'],
                 'platform_supported':os.name=='nt' and platform.machine().lower() in ('amd64','x86_64'),

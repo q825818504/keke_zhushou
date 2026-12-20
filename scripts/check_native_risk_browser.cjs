@@ -20,7 +20,7 @@ async function checkNativeOutcomes(page){
   const base=await (await page.request.get(new URL('/inventory/status',page.url()).href)).json();
   const components={...base.components,modules:{host_state:'loaded',capture_state:'not_loaded'},endpoint_present:true};
   const failed={state:'error',error:'未返回快照 <b>测试</b> & 详情'};
-  let job={running:true,message:'已保存 1 类，继续读取',domains:{items:failed}};
+  let job={running:true,elapsed_seconds:68,message:'已保存 1 类，继续读取',domains:{equipment:{state:'saved'},items:failed}};
   const respond=route=>route.fulfill({json:{...base,components,job}});
   await page.route('**/inventory/start',respond);
   await page.route('**/inventory/status',respond);
@@ -32,6 +32,12 @@ async function checkNativeOutcomes(page){
   }
   await start.click();
   await expectNotice(job.message,'working');
+  const progress=page.locator('[data-native-progress]');
+  assert.match(await progress.textContent(),/已保存 1 \/ 5 类 · 用时 1 分 8 秒/);
+  await progress.evaluate(el=>el.dataset.firstRender='kept');
+  job={...job,elapsed_seconds:69};
+  await page.waitForFunction(()=>document.querySelector('[data-native-progress]')?.textContent.includes('1 分 9 秒'));
+  assert.equal(await progress.getAttribute('data-first-render'),'kept','elapsed time updates must not rebuild the whole form');
   assert.equal(await details.count(),0);
   job={running:false,outcome:'error',account:'默认账号',message:'读取失败，未保存新数据。采集组件未能获取游戏对象（object_domain_not_ready）',domains:{
     equipment:failed,characters:failed,items:failed,team:failed,environment:failed
@@ -121,6 +127,8 @@ async function checkNativeOutcomes(page){
     assert.equal(await page.locator('[data-vision="start"]').isEnabled(),true);
     await page.locator('#visionMode').selectOption('native');
     await page.locator('#nativeRiskMode').check();
+    assert.equal((await post('/inventory/account/bind',{account:'默认账号',uid:'123456789013'})).status,200);
+    await page.locator('[data-user-route="vision"]').click();
     await page.waitForFunction(()=>!document.querySelector('[data-native="start"]').disabled);
     assert.deepEqual(await risk(),{acknowledged:true,enabled:true});
     let reads=0,deploys=0;

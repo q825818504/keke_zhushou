@@ -48,6 +48,7 @@ class SavedDataTests(unittest.TestCase):
         self.assertTrue(base.exists())
     def test_native_reread_replaces_same_label_keeps_ocr(self):
         batch=self.seed('A','1'*24)
+        self.service.bind_account_uid('A','100000001')
         for marker in ('first','second'):
             class MarkedCore(FakeCore):
                 def call(inner,method,params,check=lambda:None,timeout=15):

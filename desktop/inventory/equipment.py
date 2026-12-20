@@ -400,6 +400,7 @@ class EquipmentService:
                 self.plan = None
                 if self.now() - plan['created'] > 120:
                     raise ValueError('装备操作预览已过期，请重新生成')
+                self.inventory.require_account_uid(plan['account'])
                 self.stop.clear()
                 self.job = {'running': True, 'state': 'running', 'message': '正在核对游戏与装备操作预览…',
                             'operation': plan.get('operation', 'unequip'),

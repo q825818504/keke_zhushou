@@ -165,12 +165,20 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
                 self.inventory_json(inventory.ui_assembly.status())
                 return
             if relative == 'inventory/snapshot' and inventory:
-                account = parse_qs(urlsplit(self.path).query).get('account', [inventory.config['account']])[0]
+                params = parse_qs(urlsplit(self.path).query)
+                account = params.get('account', [inventory.config['account']])[0]
                 if not account or len(account)>80:
                     self.inventory_json({'error':'账号标签无效'}, 400)
                     return
                 try:
-                    self.inventory_json(inventory.view(account,parse_qs(urlsplit(self.path).query).get('source',['auto'])[0]))
+                    result = inventory.view(account, params.get('source',['auto'])[0])
+                    # The table only needs normalized records. Keep the full export
+                    # endpoint compatible, including the original per-page evidence.
+                    if params.get('view') == ['backpack']:
+                        result = {key: result[key] for key in (
+                            'account', 'account_uid', 'inventory', 'sources', 'selected_source', 'ocr_batch'
+                        ) if key in result}
+                    self.inventory_json(result)
                 except (OSError, ValueError):
                     self.inventory_json({'error':'本机快照读取失败，请保留文件检查'}, 500)
                 return

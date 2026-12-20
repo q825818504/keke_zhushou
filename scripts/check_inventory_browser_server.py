@@ -1,6 +1,7 @@
 """Ephemeral inventory UI fixture server, never uses real player data."""
 from pathlib import Path
 import json
+import hashlib
 import sys
 import tempfile
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'desktop'))
@@ -14,7 +15,14 @@ from check_inventory_sync import FakeCore
 with tempfile.TemporaryDirectory() as tmp:
     vision=VisionService(Path(tmp)/'vision')
     game=Path(tmp)/'fixture-game';game.mkdir();(game/'HTGame.exe').write_bytes(b'fixture-not-executable')
-    components=ComponentManager(Path(tmp)/'components',process_reader=lambda:[])
+    # No production components or native endpoints are needed for UI tests.
+    bundle=Path(tmp)/'test-components';bundle.mkdir()
+    payload=b'inert UI fixture'
+    (bundle/'fixture.dat').write_bytes(payload)
+    identity={'layout':'test','core_version':'test','roles':{},'deployment':['fixture.dat'],
+              'files':{'fixture.dat':hashlib.sha256(payload).hexdigest()}}
+    components=ComponentManager(Path(tmp)/'components',bundle=bundle,identity=identity,
+                                process_reader=lambda:[],pipe_reader=lambda:[])
     components.inspect(str(game))
     class UnavailableAdapter:
         def prepare(self,folder):raise ValueError('测试环境不运行原生采集')
