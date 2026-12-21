@@ -314,7 +314,7 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
                 '/inventory/equipment/inspect','/inventory/equipment/preview','/inventory/equipment/assemble-preview','/inventory/equipment/start','/inventory/equipment/cancel',
                 '/inventory/equipment/save-build','/inventory/equipment/delete-build','/inventory/equipment/saved-preview',
                 '/inventory/equipment/state-preview','/inventory/equipment/state-start','/inventory/equipment/state-cancel',
-                '/inventory/management/save',
+                '/inventory/management/save','/inventory/game-directory/detect','/inventory/game-directory/browse',
                 '/inventory/ui-assembly/start','/inventory/ui-assembly/cancel'):
                 self.send_error(404)
                 return
@@ -326,7 +326,25 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
                 body = json.loads(self.rfile.read(length))
                 if not isinstance(body,dict):
                     raise ValueError('请求格式无效')
-                if path in ('/inventory/risk/acknowledge', '/inventory/risk-mode'):
+                if path in ('/inventory/game-directory/detect', '/inventory/game-directory/browse'):
+                    from game_directory import find_game_directories
+                    browse = path.endswith('/browse')
+                    if browse:
+                        picker = getattr(self.server, 'pick_game_folder', None)
+                        if not picker:
+                            raise ValueError('请在 Windows 桌面端浏览文件夹，或直接粘贴游戏路径。')
+                        try:
+                            chosen = picker()
+                        except Exception as error:
+                            raise ValueError('无法打开文件夹选择窗口，请直接粘贴游戏路径。') from error
+                        if not chosen:
+                            self.inventory_json({'cancelled':True})
+                            return
+                        directory = chosen if isinstance(chosen, str) else chosen[0]
+                    else:
+                        directory = body.get('directory', '')
+                    result = {'directories':find_game_directories(directory, discover=not browse)}
+                elif path in ('/inventory/risk/acknowledge', '/inventory/risk-mode'):
                     with inventory.lock:
                         if path.endswith('/acknowledge'):
                             native_risk['acknowledged'] = True
@@ -416,6 +434,8 @@ def launch_window(title, mode, server, api=None, report=None, screenshot=None, s
     window = webview.create_window(title, "http://127.0.0.1:" + str(server.server_port) + "/index.html?desktop=" + mode,
                                   js_api=api, width=1380, height=900, min_size=(960, 680),
                                   background_color="#f7f7fa", text_select=True)
+    if mode == 'user':
+        server.pick_game_folder = lambda: window.create_file_dialog(webview.FileDialog.FOLDER, allow_multiple=False)
     if api is not None:
         api._window = window
     loaded = threading.Event()

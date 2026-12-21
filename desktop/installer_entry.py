@@ -4,6 +4,7 @@ import argparse
 import ctypes
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -11,6 +12,7 @@ import sys
 from update_protocol import CHANNEL, atomic_json, download_package, fetch_envelope, safe_extract, version
 from public_config import validated_config
 from update_client import check_window
+from update_network import friendly_error
 import diagnostics
 
 
@@ -35,13 +37,34 @@ def recognized_install(root):
         return root==install_root().resolve() and (root/'active-version.json').is_file() and (root/'KekeAssistant.exe').is_file()
 
 
+PENDING = Path('part-cache') / '.keke-pending.json'
+
+
+def pending_download(root):
+    """An interrupted first install may leave verified chunks, never an owned installation."""
+    try:
+        cache = root / PENDING.parent
+        marker = root / PENDING
+        if (not cache.is_dir() or cache.is_symlink() or cache.is_junction()
+                or not marker.is_file() or marker.is_symlink() or marker.stat().st_size > 8192
+                or set(root.iterdir()) != {cache}):
+            return False
+        if json.loads(marker.read_text(encoding='utf-8')) != {'product':'koko-assistant','root':str(root)}:
+            return False
+        return all(p.is_file() and not p.is_symlink() and
+                   (p == marker or re.fullmatch('[0-9a-f]{64}',p.name)) for p in cache.iterdir())
+    except (OSError, ValueError):
+        return False
+
+
 def validate_destination(value):
     if not str(value).strip() or not Path(value).is_absolute():raise ValueError('请选择完整的安装目录')
     root=Path(value).resolve()
     protected=[Path(root.anchor),Path.home(),Path(os.environ.get('WINDIR','C:/Windows')),
                Path(os.environ['LOCALAPPDATA']),Path.home()/'Desktop',Path.home()/'Documents']
     if root in [p.resolve() for p in protected]:raise ValueError('请选择专用子文件夹，例如 D:\\Apps\\KekeAssistant')
-    if root.exists() and (not root.is_dir() or (any(root.iterdir()) and not recognized_install(root))):
+    if root.exists() and (not root.is_dir() or (any(root.iterdir()) and not recognized_install(root)
+                                                and not pending_download(root))):
         raise ValueError('此目录已有其他文件，请选择空文件夹或已有的可可助手安装目录')
     return root
 
@@ -77,29 +100,46 @@ def wait_process(pid):
         kernel.CloseHandle.argtypes=[ctypes.c_void_p]; kernel.CloseHandle(handle)
 
 
-def install_manifest(public_key):
-    manifest=fetch_envelope(CHANNEL+'app-latest.json',public_key)
+def install_manifest(public_key, progress=None):
+    manifest=fetch_envelope(CHANNEL+'app-latest.json',public_key,progress)
     if manifest.get('kind')!='app' or manifest.get('platform')!='windows-x64':
         raise ValueError('安装清单产品或平台不匹配')
     version(manifest['version'])
+    if type(manifest.get('revision',0)) is not int or manifest.get('revision',0)<0:
+        raise ValueError('发行修订号无效')
     return manifest
 
-def install(root, public_key, progress):
+def install(root, public_key, progress, *, minimum=None):
     root=Path(root).resolve()
-    manifest=install_manifest(public_key)
+    progress('正在确认最新程序版本…')
+    manifest=install_manifest(public_key,progress)
+    # The check and download can hit different endpoints. A lagging replica
+    # must never replace the installed build or the update already offered.
+    target=(version(manifest['version']),manifest.get('revision',0))
+    active=root/'active-version.json'
+    if active.is_file():
+        old=json.loads(active.read_text(encoding='utf-8'))
+        if target < (version(old['version']),old.get('revision',0)):
+            raise ValueError('下载源版本早于已安装版本，已停止更新。请稍后重试。')
+    if minimum and target < (version(minimum['version']),minimum.get('revision',0)):
+        raise ValueError('下载源还未同步刚检查到的新版，已停止更新。请稍后重试。')
     from install_space import require
     space=require(root,manifest)
     progress('空间检查通过，程序文件约 '+str(round(space['expanded']/1024**2))+' MiB')
     root.mkdir(parents=True,exist_ok=True)
+    if not any(root.iterdir()):
+        atomic_json(root/PENDING,{'product':'koko-assistant','root':str(root)})
     if os.name=='nt':
         from prerequisites import ensure
         ensure(manifest,root,progress)
     folder=root/'app'/manifest['version']; root.mkdir(parents=True,exist_ok=True)
-    staging=root/'app'/('.stage-'+secrets.token_hex(8)); staging.parent.mkdir(parents=True,exist_ok=True)
+    staging=root/'app'/('.stage-'+secrets.token_hex(8))
     archive=root/('download-'+secrets.token_hex(8)+'.zip')
     try:
+        progress('正在下载可可助手 '+manifest['version']+'…')
         download_package(manifest['package'],archive,progress,cache_dir=root/'part-cache')
         progress('正在解压并校验安装内容…')
+        staging.parent.mkdir(parents=True,exist_ok=True)
         safe_extract(archive,staging)
         info=json.loads((staging/'_internal/release-info.json').read_text())
         if info['version']!=manifest['version'] or info.get('revision',0)!=manifest.get('revision',0) or info['public_key']!=public_key or not (staging/'KekeAssistantApp.exe').is_file():
@@ -113,6 +153,7 @@ def install(root, public_key, progress):
         if not launcher.exists(): shutil.copyfile(sys.executable,launcher)
         atomic_json(root/'installation.json',{'product':'koko-assistant','root':str(root)})
         atomic_json(root/'active-version.json',{'directory':str(folder.relative_to(root)).replace('\\','/'),'version':manifest['version'],'revision':manifest.get('revision',0)})
+        (root/PENDING).unlink(missing_ok=True)
         archive.unlink(missing_ok=True)
         trim_cache(root/'part-cache')
         if os.name=='nt':
@@ -127,6 +168,9 @@ def install(root, public_key, progress):
     except BaseException:
         # 失败重试不得把 GB 级 .stage-/下载包留在安装目录旁；成功路径此时两者都已不存在。
         shutil.rmtree(staging,ignore_errors=True)
+        if (root/PENDING).is_file():
+            try:staging.parent.rmdir()  # Only an empty app directory from this failed attempt.
+            except OSError:pass
         archive.unlink(missing_ok=True)
         raise
 
@@ -156,6 +200,7 @@ def trim_cache(cache, limit=400*1024**2):
 
 def main():
     parser=argparse.ArgumentParser(); parser.add_argument('--update',action='store_true'); parser.add_argument('--wait-pid',type=int)
+    parser.add_argument('--min-version');parser.add_argument('--min-revision',type=int,default=0)
     parser.add_argument('--uninstall',action='store_true'); parser.add_argument('--install-root'); args=parser.parse_args()
     diagnostics.initialize('installer');supported_system()
     executable_root=Path(sys.executable).resolve().parent
@@ -176,7 +221,8 @@ def main():
     trust=json.loads((bundle/'update-trust.json').read_text())
     if args.update:
         if not recognized_install(root):raise ValueError('更新目标不是已安装的可可助手')
-        result=check_window(lambda progress: install(root,trust['public_key'],progress),'可可助手 · 更新')
+        minimum={'version':args.min_version,'revision':args.min_revision} if args.min_version else None
+        result=check_window(lambda progress: install(root,trust['public_key'],progress,minimum=minimum),'可可助手 · 更新')
         if result is not None: launch(root)
     else:
         from installer_wizard import wizard
@@ -206,4 +252,4 @@ if __name__=='__main__':
     try:main()
     except Exception as error:
         diagnostics.failure('安装器失败')
-        ctypes.windll.user32.MessageBoxW(None,str(error)+'\n日志：'+str(diagnostics.ROOT),'可可助手安装失败',0x10)
+        ctypes.windll.user32.MessageBoxW(None,friendly_error(error)+'\n日志：'+str(diagnostics.ROOT),'可可助手安装失败',0x10)

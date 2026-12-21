@@ -2,14 +2,13 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import json
-from update_protocol import REPOSITORY,open_url,version,atomic_json
+from update_protocol import RAW, read_public_file, version, atomic_json
 import diagnostics
 
-BASE=f'https://gitee.com/{REPOSITORY}/raw/main/notes/'
+BASE=RAW+'notes/'
 
 def read(url):
-    with open_url(url) as response:body=response.read(64*1024+1)
-    if len(body)>64*1024:raise ValueError('更新说明文件过大')
+    body=read_public_file(url,64*1024,'获取更新说明',optional=True)
     return body.decode('utf-8-sig')
 
 def validated(history,current):

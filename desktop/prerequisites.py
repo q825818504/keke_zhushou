@@ -36,9 +36,10 @@ def ensure(manifest,root,progress):
         if present(name): continue
         meta=manifest.get('prerequisites',{}).get(name)
         if not meta: raise RuntimeError('发行清单缺少必要运行组件：'+name)
-        progress('正在准备运行组件：'+name)
+        title='Microsoft Edge WebView2' if name=='webview2' else 'Microsoft Visual C++ x64'
+        progress('正在准备 '+title+' 运行库…')
         installer=Path(root)/DOWNLOADS[name][0]
-        download_package(meta,installer,progress)
+        download_package(meta,installer,lambda message:progress(f'{title} · {message}'))
         args=['/silent','/install'] if name=='webview2' else ['/install','/passive','/norestart']
         try:
             result=subprocess.run([str(installer),*args],timeout=600,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))

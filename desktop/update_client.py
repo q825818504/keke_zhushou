@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 from update_protocol import CHANNEL, atomic_json, checked_hash, download_package, fetch_envelope, safe_extract, version
+from update_network import friendly_error
 from public_config import validated_config
 
 
@@ -35,7 +36,7 @@ def link_assets(target, assets):
     return linked, copied
 
 
-def refresh_config(app_data, public_key, fallback, progress, fetch=fetch_envelope):
+def refresh_config(app_data, public_key, fallback, progress, fetch=None):
     root=Path(app_data)/'public-config'; root.mkdir(parents=True,exist_ok=True)
     assets_root=Path(app_data)/'public-config-assets'; assets_root.mkdir(parents=True,exist_ok=True)
     part_cache=Path(app_data)/'part-cache'
@@ -48,9 +49,11 @@ def refresh_config(app_data, public_key, fallback, progress, fetch=fetch_envelop
     except Exception:
         current=None
     folder=None
+    staging=temporary=archive=assets_archive=None
     try:
         progress('正在检查公共配置…')
-        manifest=fetch(CHANNEL+'config-latest.json',public_key)
+        url=CHANNEL+'config-latest.json'
+        manifest=fetch(url,public_key) if fetch else fetch_envelope(url,public_key,progress)
         if manifest.get('kind')!='config' or type(manifest.get('revision')) is not int or manifest['revision']<1 or manifest.get('config_schema')!=1:
             raise ValueError('配置更新清单无效')
         checked_hash(manifest['package']['sha256'])
@@ -58,7 +61,7 @@ def refresh_config(app_data, public_key, fallback, progress, fetch=fetch_envelop
             raise ValueError('拒绝回退到旧版公共配置')
         data_package=manifest.get('data_package'); assets_package=manifest.get('assets_package')
         incremental=isinstance(data_package,dict) and isinstance(assets_package,dict)
-        assets_hash=(manifest.get('assets_hash') or assets_package['sha256'])[:16] if incremental else None
+        assets_hash=checked_hash(manifest.get('assets_hash') or assets_package['sha256'])[:16] if incremental else None
         tail=('-'+assets_hash[:8]) if incremental else ''
         name=f'r{manifest["revision"]}-{manifest["package"]["sha256"][:16]}{tail}'
         candidate=root/name
@@ -66,7 +69,7 @@ def refresh_config(app_data, public_key, fallback, progress, fetch=fetch_envelop
             staging=root/('.stage-'+secrets.token_hex(8))
             if incremental:
                 # 增量路径：只下 JSON 数据包；图片统一进共享缓存，未变则不重下。
-                archive=root/(name+'-data.zip')
+                archive=staging.with_suffix('.zip')
                 download_package(data_package,archive,progress,cache_dir=part_cache)
                 safe_extract(archive,staging,config_only=True)
                 folder=assets_root/assets_hash
@@ -79,22 +82,17 @@ def refresh_config(app_data, public_key, fallback, progress, fetch=fetch_envelop
                     if folder.exists(): shutil.rmtree(folder)
                     os.replace(temporary,folder)
                     atomic_json(folder/'ready.json',{'sha256':manifest.get('assets_hash') or assets_package['sha256']})
-                    assets_archive.unlink(missing_ok=True)
                 link_assets(staging,folder)
             else:
-                archive=root/(name+'.zip')
+                archive=staging.with_suffix('.zip')
                 download_package(manifest['package'],archive,progress,cache_dir=part_cache)
                 safe_extract(archive,staging,config_only=True)
             validated_config(staging)
             if candidate.exists():
                 validated_config(candidate)
-                if staging.exists(): shutil.rmtree(staging)
             else:
                 os.replace(staging,candidate)
             atomic_json(pointer,{'directory':name,'revision':manifest['revision'],**({'assets':assets_hash} if incremental else {})})
-            archive.unlink(missing_ok=True)
-            if staging.exists():
-                shutil.rmtree(staging)
         from release_lifecycle import cleanup_config, cleanup_assets
         cleanup_config(root,candidate)
         if folder is not None:
@@ -103,28 +101,38 @@ def refresh_config(app_data, public_key, fallback, progress, fetch=fetch_envelop
     except Exception as error:
         selected=current or Path(fallback)
         validated_config(selected)
-        return selected, '配置更新未完成，使用本地配置。'+str(error)
+        return selected, '公共配置暂未更新，已使用本地资料。'+friendly_error(error)
+    finally:
+        # Only this attempt's staging files. Verified parts remain reusable.
+        for directory in (staging,temporary):
+            if directory is not None:
+                shutil.rmtree(directory,ignore_errors=True)
+        for path in (archive,assets_archive):
+            if path is not None:
+                try:path.unlink(missing_ok=True)
+                except OSError:pass
 
 
-def startup_check(current_version, app_data, public_key, fallback, progress, fetch=fetch_envelope,current_revision=0):
+def startup_check(current_version, app_data, public_key, fallback, progress, fetch=None,current_revision=0):
     progress('正在检查程序版本…')
-    manifest=fetch(CHANNEL+'app-latest.json',public_key)
+    url=CHANNEL+'app-latest.json'
+    manifest=fetch(url,public_key) if fetch else fetch_envelope(url,public_key,progress)
     if manifest.get('kind')!='app' or manifest.get('platform')!='windows-x64':
         raise ValueError('程序更新清单不匹配')
     remote=version(manifest.get('version')); local=version(current_version)
     revision=manifest.get('revision',0)
     if type(revision) is not int or revision<0:raise ValueError('发行修订号无效')
     ledger=Path(app_data)/'highest-version.json'
-    if ledger.exists() and remote<version(json.loads(ledger.read_text())['version']):
-        raise ValueError('拒绝回退到已发现版本之前的程序')
     if ledger.exists():
         highest=json.loads(ledger.read_text())
+        if remote<version(highest['version']):
+            raise ValueError('拒绝回退到已发现版本之前的程序。请稍后重试。')
         if remote==version(highest['version']) and revision<highest.get('revision',0):raise ValueError('拒绝回退到旧的发行修订')
+    if (remote,revision)<(local,current_revision):
+        raise ValueError('更新源的版本早于本机版本，已停止更新。请稍后重试。')
     atomic_json(ledger,{'version':manifest['version'],'revision':revision})
     if local<remote or (local==remote and current_revision<revision):
         return {'update':manifest}
-    if local>remote or (local==remote and current_revision>revision):
-        raise ValueError('本机程序版本不属于当前正式发行，请重新安装官方最新版')
     folder,warning=refresh_config(app_data,public_key,fallback,progress,fetch)
     progress('正在刷新云端更新说明…')
     from cloud_notes import refresh
@@ -137,39 +145,48 @@ def check_window(operation, title='可可助手 · 启动检查'):
     import threading
     import tkinter as tk
     from tkinter import ttk
-    events=queue.Queue(); result={}; running=False
-    window=tk.Tk(); window.title(title); window.geometry('600x340'); window.resizable(False,False)
+    events=queue.Queue(); result={}; running=False; timer=None
+    window=tk.Tk(); window.title(title)
+    scale=max(1,window.winfo_fpixels('1i')/96)
+    window.geometry(f'{int(600*scale)}x{int(350*scale)}'); window.resizable(False,False)
     from window_brand import apply,BG
     apply(window)
-    label=tk.Label(window,text='准备检查…',wraplength=530,font=('Microsoft YaHei UI',11),bg=BG,fg='#34465f')
+    label=tk.Label(window,text='准备检查…',wraplength=int(530*scale),font=('Microsoft YaHei UI',11),bg=BG,fg='#34465f')
     label.pack(padx=25,pady=10)
-    spinner=ttk.Progressbar(window,mode='indeterminate',length=450); spinner.pack(pady=10)
+    spinner=ttk.Progressbar(window,mode='indeterminate',length=int(450*scale)); spinner.pack(pady=10)
     actions=tk.Frame(window,bg=BG); actions.pack(pady=12)
+    def close():
+        if timer is not None:window.after_cancel(timer)
+        spinner.stop()
+        window.destroy()
+    window.protocol('WM_DELETE_WINDOW',close)
     def start():
         nonlocal running
         if running: return
         running=True; button.configure(state='disabled'); spinner.start(15)
+        label.configure(text='正在连接更新服务…',fg='#34465f')
         def work():
             try: events.put(('done',operation(lambda message: events.put(('progress',message)))))
             except Exception as error:
                 import diagnostics
-                diagnostics.failure('启动检查或更新失败');events.put(('error',str(error)))
+                diagnostics.failure('启动检查或更新失败');events.put(('error',friendly_error(error)))
         threading.Thread(target=work,daemon=True).start()
     button=ttk.Button(actions,text='重试',command=start); button.pack(side='left',padx=10)
-    ttk.Button(actions,text='退出',command=window.destroy).pack(side='left',padx=10)
+    ttk.Button(actions,text='退出',command=close).pack(side='left',padx=10)
     def poll():
-        nonlocal running
+        nonlocal running,timer
+        timer=None
         try:
             while True:
                 kind,value=events.get_nowait()
-                if kind=='done': result['value']=value; window.destroy(); return
+                if kind=='done': result['value']=value; close(); return
                 if kind=='error':
                     running=False; spinner.stop(); button.configure(state='normal')
-                    label.configure(text='无法完成更新检查，请检查网络后重试。\n'+value,fg='#a43b43')
+                    label.configure(text=value,fg='#a43b43')
                 else: label.configure(text=value,fg='#34465f')
         except queue.Empty: pass
-        window.after(100,poll)
-    window.after(50,start); window.after(100,poll); window.mainloop()
+        timer=window.after(100,poll)
+    start(); timer=window.after(100,poll); window.mainloop()
     return result.get('value')
 
 
@@ -193,6 +210,9 @@ def gate(info, public_root, app_data):
         install_root=Path(sys.executable).resolve().parents[2]
         helper=Path(getattr(sys,'_MEIPASS',install_root))/'update-helper.exe'
         if not helper.is_file(): raise RuntimeError('联网更新入口缺失，请重新运行安装器')
-        subprocess.Popen([str(helper),'--update','--install-root',str(install_root),'--wait-pid',str(os.getpid())],creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        update = result['update']
+        subprocess.Popen([str(helper),'--update','--install-root',str(install_root),'--wait-pid',str(os.getpid()),
+                          '--min-version',update['version'],'--min-revision',str(update.get('revision',0))],
+                         creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         return None
     return result
