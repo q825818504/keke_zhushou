@@ -32,9 +32,10 @@ def verify(exe):
     required = {'inventory.equipment_plans'}
     if not required.issubset(modules):
         raise RuntimeError('Persistent plans module missing from EXE')
-    if any('account_uid_reader' in entry.replace('/', '\\') or 'KekeNativeReader.dll' in entry
-           for entry in archive.toc):
-        raise RuntimeError('Unsafe legacy process-memory UID helper was bundled into EXE')
+    if 'inventory.account_uid_reader' not in modules:
+        raise RuntimeError('UID auto-read module missing from EXE')
+    if any(entry.replace('\\', '/').lower().endswith('kekenativereader.dll') for entry in archive.toc):
+        raise RuntimeError('Unsafe legacy process-memory UID library was bundled into EXE')
 
 verify(staged)
 TEST_ROOT.mkdir(parents=True, exist_ok=True)

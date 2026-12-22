@@ -251,8 +251,8 @@ class NteAdapter:
         if self.provider is not None and provider!=self.provider:
             raise SessionChanged('游戏会话已变化，停止本次同步')
         self.provider=provider
-        # This is only a process identity check. The user runtime no longer
-        # performs any process-memory UID probing.
+        # This is only a process identity check; the UID reader is invoked by
+        # the inventory service when it is available.
         current_pid=self.pid_reader()
         if current_pid!=self.pid:
             diagnostics.event('原生读取期间游戏进程变化',expected_pid=self.pid,actual_pid=current_pid,domain=kind)

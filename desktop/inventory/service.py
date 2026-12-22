@@ -49,8 +49,6 @@ class InventoryService:
         self.management = BackpackManagement(self)
         from .state_actions import EquipmentStateActions
         self.state_actions = EquipmentStateActions(self)
-        from .decomposition import DecompositionService
-        self.decomposition = DecompositionService(self)
         from .ui_assembly import UIAssemblyService
         self.ui_assembly = UIAssemblyService(self)
         self.config = {'account':'默认账号', 'adapter':'nte-native-v1'}
@@ -194,7 +192,7 @@ class InventoryService:
             temporary.unlink(missing_ok=True)
 
     def require_account_uid(self, account):
-        """Return the local profile UID; manual binding is the trust anchor on the user runtime."""
+        """Return the local profile UID, bound by automatic UID detection or manual binding."""
         profile = self.accounts.get(account)
         if not profile or not profile.get('uid'):
             raise ValueError('此账号资料尚未绑定游戏UID；先读取游戏数据或手动绑定后再装配')
@@ -213,7 +211,6 @@ class InventoryService:
                 'account_profiles':profiles, 'account_uid':selected.get('uid') if selected else None,
                 'equipment_job':self.equipment.status(), 'ui_assembly_job':self.ui_assembly.status(),
                 'state_action_job':self.state_actions.status(),
-                'decomposition_job':self.decomposition.status(),
                 'components':self.components.status() if self.components else None, 'vision_job':dict(self.vision.job) if self.vision else None}))
 
     def _save_config(self):
@@ -251,11 +248,11 @@ class InventoryService:
     def verify_live_account(self, account, pid):
         """Fail closed before equipment RPCs.
 
-        On the user runtime the UID comes from manual binding and cannot be read
-        from the game process without an external memory probe.  The guard then
-        verifies that the frozen native equipment snapshot was saved for this
-        UID, carries a consistent provider/session identity and belongs to the
-        same game process that is about to receive the RPC.  The per-plan
+        When a UID reader is available the live game UID is read and compared
+        with the selected profile before any RPC is dispatched. Otherwise the
+        guard verifies that the frozen native equipment snapshot was saved for
+        this UID, carries a consistent provider/session identity and belongs to
+        the same game process that is about to receive the RPC. The per-plan
         context check in EquipmentService still compares the live equipment
         identity (pid/providerId/domainKey) against that snapshot.
         """

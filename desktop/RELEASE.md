@@ -158,7 +158,7 @@ Windows x64 用户端 1.11，修订 0，公共配置 r26。自动配队 2.0 按�
 
 Windows x64 用户端 1.13，修订 0，公共配置 r28。详见 [1.13 用户更新说明](releases/user/v1.13.md)。
 
-修复《异环》1.6 下的原生读取兼容并恢复角色配装 PLUS 自动装配。内置兼容宿主 `d3d12.dll`（v11）与兼容 Core 0.4.8（`nte-core.exe`）。四个带签名插件、签名文件与 `game_static.sqlite3` 保持官方原样；207 个组件文件哈希一致。原生读取仍只经 NTE Core RPC，旧的进程内存 UID 读取模块不再打入用户 EXE。
+修复《异环》1.6 下的原生读取适配并恢复角色配装 PLUS 自动装配。内置 1.6 适配宿主 `d3d12.dll`（v11）与 1.6 适配 Core 0.4.8（`nte-core.exe`）。四个带签名插件、签名文件与 `game_static.sqlite3` 保持官方原样；207 个组件文件哈希一致。原生读取仍只经 NTE Core RPC。
 
 - 安装器：`KokoAssistantSetup-v1.13-1a709ea6ea87.exe`，SHA-256 `1a709ea6ea8713d884a5f1a47e51db397e24300728680429fcd8b64279fc661d`（18,609,128 字节）。
 - 程序包 SHA-256：`c8d6288e7fe6f998fdf93218b89929bda176745a4425e5bae9260e2801710d12`（217,070,586 字节）。
@@ -166,3 +166,17 @@ Windows x64 用户端 1.13，修订 0，公共配置 r28。详见 [1.13 用户�
 - 全部发行下载已通过匿名完整下载与 SHA-256 校验，签名最新清单已匿名核验为 1.13/revision 0、配置 r28。
 - 验证：`check_compat_16.py` 离线校验通过；相关 Python 回归、知识库与浏览器检查通过；冻结包 `--native-self-test` 通过（207 文件、Core 0.4.8、协议 1），`--vision-self-test` 通过（3 模型、12 模板）。实机《异环》1.6 由用户确认五类数据可读取、自动装配恢复正常。
 - 未达成：完整五类原生采集仍需数分钟，尚未达到一分钟以内。
+
+## v1.15 正式发行（2026-12-22）
+
+Windows x64 用户端 1.15，修订 0，公共配置 r30。详见 [1.15 用户更新说明](releases/user/v1.15.md)。
+
+恢复《异环》1.6 原生读取的自动 UID 识别。1.6 适配宿主 `d3d12.dll` 在 `GetWorld` 成功后沿 `PlayerController -> PlayerState` 偏移链读取当前登录 UID，并约每 2.5 秒向 `HTGame.exe` 同目录刷新 `keke_uid.txt`（UID、PID、FILETIME）；用户端只读取该本地记录并校验格式、当前游戏 PID 与 15 秒新鲜度。旧外部 UID 探针、`KekeNativeReader.dll` 及旧原生分解测试链路已移除，打包审计拒绝旧 UID 模块和库进入用户端。五类数据、风险模式、组件检测/部署/移除、角色配装 PLUS 自动装配、OCR 与安装更新均保留。1.6 适配宿主 SHA-256：`658cd9a4f80b6c94f3578c893142ff58c3cba5604046aa626aeeadb59a22b8ff`；Core 0.4.8 `nte-core.exe` SHA-256：`f0c8520ab00213997816813a49e8144658b765ada60156c75f90b0cd7df7972a`；207 个组件文件校验一致，四个带签名插件、签名文件与静态数据库保持原样。
+
+- 安装器：`KokoAssistantSetup-v1.15-29c60c9e2881.exe`，SHA-256 `29c60c9e288124f50256ba5a558d0cbb9ac73f11d31feb0d1136394bb00136a0`（18,623,743 字节）。
+- 程序包 SHA-256：`778039b4ea81bb1c0c63e73105928b453614afd6735f76ef1af0740d89ce9caf`（217,095,165 字节）。
+- 完整配置包 SHA-256：`518d5a2aaf953185e926bac31f834938c8a55a597527d032a0874228a0e51a82`（r30，与 r29 内容一致，配置附件复用）。
+- v1.15 发行页新增 5 个附件（4 个程序分块 + 安装器）；全部 10 个下载项经匿名完整下载与 SHA-256 校验，签名最新清单匿名核验为 1.15/revision 0、配置 r30。
+- 配额清理：删除不再被线上清单引用的 v1.13 5 个旧程序附件，共 235,679,714 字节；清理前逐项匿名下载核对并归档至 `dist/windows/releases/archived-v1.13/`。保留 v1.9 旧通道、v1.11 配置、v1.12 运行库与资源、v1.14 当前版本及 v1.15 新附件；发布后 Gitee 附件总量 813,158,343 字节。
+- 验证：`check_compat_16.py` 通过（207 个组件文件）；`check_uid_record` 5、`check_account_profiles` 8、`check_account_sources` 12、`check_inventory_sync` 23、`check_build_plans` 13、`check_native_equipment` 26、`check_native_assembly` 21、`check_saved_data_delete` 4、`check_vision` 21、`check_update` 29、`check_update_network` 27、`check_release_history` 3、`check_signing_boundary` 7、`check_cloud_notes` 4、`check_game_directory` 12 项通过；冻结包 `--native-self-test`（207 文件、Core 0.4.8、协议 1）、`--vision-self-test`（3 模型、12 模板）与 `--smoke-report` 全部通过。实机《异环》1.6 由用户确认五类数据与自动 UID 正常，`keke_uid.txt` 与本机账号资料和原生快照 UID 一致。
+- 未改动本机正在运行的正式客户端、安装目录或玩家数据；完整五类原生采集仍需数分钟，属于既有性能限制。

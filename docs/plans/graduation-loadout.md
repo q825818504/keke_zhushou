@@ -26,7 +26,7 @@
 - [x] 计算结果直接切换既有盘面、空幕/驱动装备行、属性汇总、页头和选中角色卡分数，统一使用 `assessment(role, plan)`；仅一个盘面，无独立 `rb-proposed-plan`。游戏页已保存方案复用同一展示，无效方案提示重算，不用当前装备冒充。
 - [x] 游戏页只列当前账号 `saved_plans` 已有键对应的持有角色，搜索与计数同步；没有方案时提示先计算保存。无效方案仍可见其失效原因。
 - [x] 真实第 0 步误拦已定位并修复：inventory 与 control 的 domainKey 分属两域，refresh 会改变 snapshot/revision。`state.context` 统一使用库存 header 的 pid/providerId/domainKey，`control_context` 独立冻结 equipment.status 身份；完整 fingerprint 保留。verify_operation/verify_unequipped 同时校验 control_context。执行初始完整状态匹配后不再比较跨 refresh 的旧 revision，只核对 session pid；包括第 0 步的每条命令前核对 control 域及最新 observation.header 字符串 revision，无法使用 revision 时完整 capture 回退。
-- 证据为主代理只读检查本机最新 equipment-operations 审计、对应账号快照及 NteAdapter 原生 read：saved/live 角色 uid、装备 rows 和补丁后 fingerprint 一致，两个 domainKey 确属不同域，最新 revision guard 通过，装备派发为 0。此轮有真实原生只读核验，没有 equip/unequip 写入；此前「未操作真实游戏」仅为较早轮次记录。
+- 证据为主代理只读检查本机最新 equipment-operations 审计、对应账号快照及 NteAdapter 原生 read：saved/live 角色 uid、装备 rows 和调整后 fingerprint 一致，两个 domainKey 确属不同域，最新 revision guard 通过，装备派发为 0。此轮有真实原生只读核验，没有 equip/unequip 写入；此前「未操作真实游戏」仅为较早轮次记录。
 - 9/9 service 测试通过，新增双域不同/refresh revision 变化/字符串 revision 正常装配，以及 dirty 第 0 步拦截；真实装备字段变化仍 0 派发。scorer/optimizer/smoke、源码与生成包自身 config UI 均通过。UI 验证单盘面、外部空幕实际替换装备行和页头（fixture 总分 133.5）、2 个持有角色仅 1 个保存角色可见、未保存游戏空状态及断连恢复；fixture 分数不代表真实账号配装结果。
 - 新截图 `artifacts/role-build/desktop-game-source.png`、`mobile-game-source.png`，既有源码/包截图同步更新。独立全新 `/root/single_display_finish_review` 完整复核 disposition ship，无 material 问题，独立运行 9 个 service 测试通过。
 - 唯一测试 EXE 已覆盖重建：`dist/windows/test-v1.5/KekeAssistant.exe`，180280263 字节，SHA-256 `FADD0F69E5F9005B122032B2DFED3CD8F2D9E04974300BD1AC41E55E5C6C81EA`。837 项资源、PYZ 模块及生成包 UI 审计通过；上一节包大小/hash 为历史记录。本轮未启动 EXE、未发布，release 仍为 1.4。

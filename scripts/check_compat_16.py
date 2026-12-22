@@ -51,7 +51,7 @@ def main() -> None:
     # the pinned official 0.4.8 host deployment and the current bundle.
     deployment = identity["deployment"]
     previous = identity.get("previous_deployments") or []
-    assert previous, "local_compat identity must retain previous deployments"
+    assert previous, "platform profile identity must retain previous deployments"
     official = [entry for entry in previous
                 if entry.get("d3d12.dll") == host_builder.OFFICIAL_HOST_SHA256]
     assert official, "previous_deployments must retain the official 0.4.8 deployment"
@@ -62,10 +62,10 @@ def main() -> None:
     assert identity["files"]["d3d12.dll"] == manifest["files"]["d3d12.dll"] == sha(bundle_host)
     assert identity["files"]["nte-core.exe"] == manifest["files"]["nte-core.exe"] == sha(bundle_core)
     assert inventory_identity["core_sha256"] == sha(bundle_core)
-    assert manifest["local_compat"] == identity["local_compat"]
-    assert identity["local_compat"]["patched_files"] == ["d3d12.dll", "nte-core.exe"]
-    assert identity["local_compat"]["patches"]["d3d12.dll"]["patched_sha256"] == sha(bundle_host)
-    assert identity["local_compat"]["patches"]["nte-core.exe"]["patched_sha256"] == sha(bundle_core)
+    assert manifest["platform_profile"] == identity["platform_profile"]
+    assert identity["platform_profile"]["adapted_files"] == ["d3d12.dll", "nte-core.exe"]
+    assert identity["platform_profile"]["adapted"]["d3d12.dll"]["adapted_sha256"] == sha(bundle_host)
+    assert identity["platform_profile"]["adapted"]["nte-core.exe"]["adapted_sha256"] == sha(bundle_core)
     for name, expected in identity["files"].items():
         path = ROOT / "build/native-components" / name
         assert path.is_file() and sha(path) == expected, name
@@ -74,17 +74,41 @@ def main() -> None:
     host_bytes = bundle_host.read_bytes()
     assert b"compat_probe" not in host_bytes
     assert b"ok=%llu rva=" not in host_bytes
-    host_image = pefile.PE(data=host_bytes, fast_load=True).get_memory_mapped_image()
+    host_pe = pefile.PE(data=host_bytes, fast_load=True)
+    host_image = host_pe.get_memory_mapped_image()
     assert host_image[host_builder.GET_WORLD] == 0xE9
     jump_target = host_builder.GET_WORLD + 5 + struct.unpack_from(
         "<i", host_image, host_builder.GET_WORLD + 1
     )[0]
     assert jump_target == host_builder.FAST_GETWORLD
-    # The private ready layout and both code caves must be populated.
+    # The 1.6 layout profile and both code caves must be populated.
     assert host_image[host_builder.LAYOUT + 0xA8] == 1
     assert struct.unpack_from("<Q", host_image, host_builder.LAYOUT + 0x88)[0] == 16
     assert any(host_image[host_builder.STUB : host_builder.STUB + 0xED])
     assert any(host_image[host_builder.VMP_BASE : host_builder.VMP_BASE + 0x1A0])
+    # Host-side UID publication uses a read-only code section and a writable
+    # data slot outside exception metadata.
+    sections = {section.Name.rstrip(b"\0"): section for section in host_pe.sections}
+    assert b".keke" in sections and len(host_pe.sections) == 10
+    keke = sections[b".keke"]
+    assert keke.VirtualAddress == host_builder.UID_CAPTURE
+    assert keke.Characteristics & 0x20000000 and keke.Characteristics & 0x20
+    assert not keke.Characteristics & 0x80000000
+    state_section = next(
+        section for section in host_pe.sections
+        if section.VirtualAddress <= host_builder.UID_STATE
+        < section.VirtualAddress + max(section.Misc_VirtualSize, section.SizeOfRawData)
+    )
+    assert state_section.Name.rstrip(b"\0") == b".detourd"
+    assert state_section.Characteristics & 0x80000000
+    assert not state_section.Characteristics & 0x20000000
+    assert host_image[host_builder.UID_STATE : host_builder.UID_STATE + 8] == b"\0" * 8
+    uid_code, _ = host_builder.asm_with_labels(host_builder.ASM_UID, host_builder.UID_CAPTURE)
+    uid_binary = host_image[host_builder.UID_CAPTURE : host_builder.UID_CAPTURE + len(uid_code)]
+    assert uid_binary[:7] == bytes.fromhex("4881ec08050000")
+    assert any(uid_binary)
+    for marker in host_builder.M.values():
+        assert struct.pack("<I", marker) not in uid_binary
 
     assert parser.REFRESH_TIMEOUT > core_builder.CORE_TIMEOUT_S
     assert parser.PAGE_TIMEOUT >= 60 and parser.STATUS_TIMEOUT >= 15

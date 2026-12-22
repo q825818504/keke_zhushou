@@ -1,15 +1,14 @@
-"""Build the local 1.6 compatibility Core (nte-core.exe) from pinned 0.4.8.
+"""Build the local 1.6 adapter Core (nte-core.exe) from pinned 0.4.8.
 
 The official Core waiting loop in native.snapshot.refresh grants a snapshot
-job only 65 seconds (mov ecx, 0x41 at RVA 0xdaa17).  On game 1.6 the Combat
+job only 65 seconds (mov ecx, 0x41 at RVA 0xdaa17). On game 1.6 the Combat
 plugin's complete equipment, character and all-items scans take roughly
 3-5 minutes, so the official Core returns request_timeout before the plugin
 can finish.
 
-This script changes only that immediate to 900 seconds (0x384).  Protocol,
-capabilities, embedded data handling and all other code stay untouched.
-The companion compatibility host extends the plugin's matching 60-second
-limits to the same 900 seconds in loaded module memory.
+This script raises only that wait budget to 900 seconds (0x384). Protocol,
+capabilities, embedded data handling and all other code stay untouched. The
+companion 1.6 adapter host gives the plugin the same 900-second wait budget.
 """
 
 from __future__ import annotations
@@ -61,26 +60,26 @@ def _write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def _update_local_compat(identity: dict, core_hash: str) -> None:
-    compat = identity.setdefault("local_compat", {})
-    patches = compat.setdefault("patches", {})
-    compat.setdefault("game_version", "1.6")
-    compat.setdefault("target", "0.4.8")
-    patches["nte-core.exe"] = {
+def _update_platform_profile(identity: dict, core_hash: str) -> None:
+    profile = identity.setdefault("platform_profile", {})
+    adapted = profile.setdefault("adapted", {})
+    profile.setdefault("game_version", "1.6")
+    profile.setdefault("target", "0.4.8")
+    adapted["nte-core.exe"] = {
         "original_sha256": OFFICIAL_CORE_SHA256,
-        "patched_sha256": core_hash,
-        "scope": "Core native.snapshot.refresh wait limit 65s -> 900s",
+        "adapted_sha256": core_hash,
+        "scope": "Core native.snapshot.refresh wait budget 65s -> 900s",
         "reason": (
-            "RVA 0xdaa18 immediate (mov ecx, 0x41 -> 0x384) lets the pinned 1.6 Combat plugin "
-            "finish complete equipment, character and all-items scans before Core request_timeout"
+            "Complete 1.6 scans take several minutes; Core's native.snapshot.refresh wait budget is raised to "
+            "900 s to match the host."
         ),
     }
-    names = [name for name in ("d3d12.dll", "nte-core.exe") if name in patches]
-    compat["patched_files"] = names
-    scopes = [patches[name].get("scope") for name in names if patches[name].get("scope")]
-    compat["scope"] = "; ".join(scopes)
-    reasons = [patches[name].get("reason") for name in names if patches[name].get("reason")]
-    compat["reason"] = "; ".join(reasons)
+    names = [name for name in ("d3d12.dll", "nte-core.exe") if name in adapted]
+    profile["adapted_files"] = names
+    scopes = [adapted[name].get("scope") for name in names if adapted[name].get("scope")]
+    profile["scope"] = "; ".join(scopes)
+    reasons = [adapted[name].get("reason") for name in names if adapted[name].get("reason")]
+    profile["reason"] = "; ".join(reasons)
 
 
 def apply_to_workspace(patched: bytes) -> None:
@@ -95,14 +94,14 @@ def apply_to_workspace(patched: bytes) -> None:
     identity_path = ROOT / "desktop/native/component-identity.json"
     identity = _load_json(identity_path)
     identity["files"]["nte-core.exe"] = core_hash
-    _update_local_compat(identity, core_hash)
+    _update_platform_profile(identity, core_hash)
     _write_json(identity_path, identity)
 
     manifest_path = ROOT / "build/native-components/component-bundle.json"
     manifest = _load_json(manifest_path)
     manifest["files"]["nte-core.exe"] = core_hash
     manifest.setdefault("file_sizes", {})["nte-core.exe"] = len(patched)
-    manifest["local_compat"] = identity["local_compat"]
+    manifest["platform_profile"] = identity["platform_profile"]
     _write_json(manifest_path, manifest)
 
 
@@ -111,12 +110,12 @@ def main() -> None:
     parser.add_argument(
         "--source",
         type=Path,
-        default=ROOT / "build/compat-research/backup/nte-core.official-0.4.8.exe",
+        default=ROOT / "build/native-official-0.4.8/nte-core.exe",
     )
     parser.add_argument(
         "--output",
         type=Path,
-        default=ROOT / "build/compat-research/compat-core-v10/nte-core.exe",
+        default=ROOT / "build/native-adapter-core/nte-core.exe",
     )
     parser.add_argument("--apply", action="store_true", help="replace the local bundle Core and pinned hashes")
     args = parser.parse_args()
@@ -124,7 +123,7 @@ def main() -> None:
     source = args.source.read_bytes()
     if sha256(source) != OFFICIAL_CORE_SHA256:
         candidates = [
-            ROOT / "build/compat-research/backup/nte-core.official-0.4.8.exe",
+            ROOT / "build/native-official-0.4.8/nte-core.exe",
             ROOT / "build/native-components/nte-core.exe",
         ]
         source_path = next(

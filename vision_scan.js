@@ -39,7 +39,7 @@ window.KekeVision = (() => {
     const dialog=document.createElement('dialog');riskNotice=dialog;
     dialog.className='inventory-risk-dialog';dialog.id='nativeRiskDialog';
     dialog.setAttribute('aria-labelledby','nativeRiskTitle');dialog.setAttribute('aria-describedby','nativeRiskDescription');
-    dialog.innerHTML='<h2 id="nativeRiskTitle">DLL 读取风险提示</h2><p id="nativeRiskDescription">DLL 会在游戏进程内运行并读取游戏数据。部分兼容组件还会修改已加载的插件，可能影响游戏流畅度或触发运行时校验。</p><p>风险模式默认关闭。点击“我已了解”后，你仍需主动勾选“启用风险模式”，才能部署组件或使用 DLL 读取。</p><p class="inventory-risk-error" role="status"></p><div class="inventory-actions"><button type="button" class="primary-button">我已了解</button></div>';
+    dialog.innerHTML='<h2 id="nativeRiskTitle">DLL 读取风险提示</h2><p id="nativeRiskDescription">DLL 会在游戏进程内运行并读取游戏数据。1.6 适配组件在加载时启用本机的 1.6 数据布局档案并调整读取等待上限，可能影响游戏流畅度，或在游戏更新后暂时失效。</p><p>风险模式默认关闭。点击“我已了解”后，你仍需主动勾选“启用风险模式”，才能部署组件或使用 DLL 读取。</p><p class="inventory-risk-error" role="status"></p><div class="inventory-actions"><button type="button" class="primary-button">我已了解</button></div>';
     dialog.addEventListener('cancel',event=>event.preventDefault());
     dialog.querySelector('button').onclick=async event=>{
       const button=event.currentTarget;button.disabled=true;
@@ -101,7 +101,7 @@ window.KekeVision = (() => {
     account=String(value || nativeStatus?.config?.native_account || nativeStatus?.config?.account || account || '默认账号').trim();
     if(!account)throw Error('当前账号标签为空，请先设置本机账号标签。');
     const profile=(nativeStatus?.account_profiles || []).find(row=>row.account===account);
-    if(!profile?.uid)throw Error('请先手动绑定本次数据对应的游戏 UID。');
+    if(!profile?.uid && nativeStatus?.live_uid_check_available!==true)throw Error('请先手动绑定本次数据对应的游戏 UID。');
     accountPinned=true;mode='native';batch=null;message='';
     const token=nativeStatus.token;
     nativeStatus=await request('/inventory/start',{account});
@@ -170,18 +170,21 @@ window.KekeVision = (() => {
     const job=nativeStatus?.job,running=!!job?.running,c=nativeStatus?.components;
     const selectedProfile=(nativeStatus?.account_profiles || []).find(row=>row.account===account);
     const hasBoundUid=!!selectedProfile?.uid;
+    const autoUid=nativeStatus?.live_uid_check_available===true;
     const tone=message?undefined:running?'working':nativeTones[job?.outcome];
     const failures=message || running?[]:Object.entries(job?.domains || {}).filter(([,result])=>result.state==='error');
     const endpointLabel=c?.endpoint_scan_state==='error'?'枚举失败':c?.endpoint_scan_state==='unsupported'?'不支持':c?.endpoint_present?'已发现':'未发现';
     const endpointTone=c?.endpoint_scan_state==='error'?'error':c?.endpoint_present?'success':'warning';
     const moduleBadge=(label,state,missing='当前目录未加载')=>stateBadge(label+' · '+(state==='loaded'?'当前目录已加载':state==='not_loaded'?missing:'无法核对'),state==='loaded'?'success':state==='not_loaded'?'warning':'info');
-    const readStatus=message || job?.message || (hasBoundUid?'':'请先手动绑定 UID。');
+    const readStatus=message || job?.message || (hasBoundUid?'':(autoUid?'读取时会自动识别当前游戏 UID，并核对或建立本机账号资料。':'请先手动绑定 UID。'));
     const uidValue=nativeUidDraft || '';
     const uidBlock=hasBoundUid?''
-      : `<div class="inventory-native-uid-binding"><label>当前游戏 UID<input id="nativeUid" inputmode="numeric" maxlength="20" value="${esc(uidValue)}" placeholder="手动输入 8–20 位数字" ${running?'disabled':''}></label><button class="ghost-button" type="button" data-native="bind-uid" ${running || !nativeStatus?'disabled':''}>绑定 UID</button></div><p class="inventory-hint">请填写游戏中显示的 UID。绑定仅写入本机账号索引。</p>`;
+      : autoUid
+        ? `<p class="inventory-hint" data-auto-uid>自动识别游戏 UID 已启用：点击“读取所有数据”时会自动读取当前登录账号的 UID 并匹配或建立本机账号资料。</p>`
+        : `<div class="inventory-native-uid-binding"><label>当前游戏 UID<input id="nativeUid" inputmode="numeric" maxlength="20" value="${esc(uidValue)}" placeholder="手动输入 8–20 位数字" ${running?'disabled':''}></label><button class="ghost-button" type="button" data-native="bind-uid" ${running || !nativeStatus?'disabled':''}>绑定 UID</button></div><p class="inventory-hint">请填写游戏中显示的 UID。绑定仅写入本机账号索引。</p>`;
     return `<section class="inventory-connect"><div class="inventory-native-head"><h2>DLL 原生读取</h2><label class="inventory-risk-toggle"><input id="nativeRiskMode" type="checkbox" role="switch" ${isRiskModeEnabled()?'checked':''} ${running || nativeStatus?.native_operation || nativeStatus?.equipment_job?.running || !riskAcknowledged || !nativeStatus?'disabled':''}>启用风险模式</label></div><p>${c?.core_version?'内置 Core '+esc(c.core_version)+'。':''}读取装备、角色养成、物品材料、当前队伍与环境，结果保存到背包数据。</p><p id="nativeRiskModeHint">${isRiskModeEnabled()?'风险模式已启用，仅本次程序运行有效。':'风险模式默认关闭。启用后才可部署组件或使用 DLL 读取。'}</p>
       ${uidBlock}
-      <div class="inventory-actions"><button class="primary-button" data-native="start" ${running || !nativeStatus || !isRiskModeEnabled() || !hasBoundUid?'disabled':''}>${running?'读取中…':'读取所有数据'}</button>${running?'<button class="ghost-button" data-native="cancel">取消读取</button>':''}${readStatus?statusNotice(readStatus,tone):''}</div>
+      <div class="inventory-actions"><button class="primary-button" data-native="start" ${running || !nativeStatus || !isRiskModeEnabled() || (!hasBoundUid && !autoUid)?'disabled':''}>${running?'读取中…':'读取所有数据'}</button>${running?'<button class="ghost-button" data-native="cancel">取消读取</button>':''}${readStatus?statusNotice(readStatus,tone):''}</div>
       ${(running || job?.account===account) && Number.isSafeInteger(job?.elapsed_seconds)?`<p class="inventory-progress-label" data-native-progress>${esc(readProgress(job))}</p>`:''}
       ${failures.length?`<details id="nativeReadFailures" class="inventory-metadata"><summary>查看失败原因（${failures.length} 类）</summary><pre>${failures.map(([kind,result])=>esc(nativeDomains[kind] || kind)+' · '+esc(result.error || '未提供具体原因')).join('\n')}</pre></details>`:''}
       <div id="readComponents" class="inventory-component-setup"><h3>环境检测与组件部署</h3><p>首次使用：退出游戏 → 检测环境 → 部署组件 → 通过原游戏启动器启动并登录 → 读取数据。</p>
@@ -221,7 +224,8 @@ window.KekeVision = (() => {
     if(legacyAccountLabel){
       const profiles=nativeStatus?.account_profiles||[];
       const selected=profiles.find(profile=>profile.account===account);
-      const picker=document.createElement('label');picker.className='vision-account-picker';picker.innerHTML=`账号资料<select id="visionAccountSelect" ${running?'disabled':''}>${profiles.map(profile=>`<option value="${esc(profile.account)}" ${profile.account===account?'selected':''}>${esc(profile.display_name)}</option>`).join('') || `<option value="${esc(account)}" disabled selected>尚无 UID 资料，请先在背包数据中绑定</option>`}</select><small>${selected?.uid?'当前 UID 资料用于原生读取和查看历史。':'这是待绑定的旧资料，原生读取前必须手动绑定 UID。'}</small>`;
+      const autoUid=nativeStatus?.live_uid_check_available===true;
+      const picker=document.createElement('label');picker.className='vision-account-picker';picker.innerHTML=`账号资料<select id="visionAccountSelect" ${running?'disabled':''}>${profiles.map(profile=>`<option value="${esc(profile.account)}" ${profile.account===account?'selected':''}>${esc(profile.display_name)}</option>`).join('') || `<option value="${esc(account)}" disabled selected>${autoUid?'尚无 UID 资料，读取时会自动识别 UID':'尚无 UID 资料，请先在背包数据中绑定'}</option>`}</select><small>${selected?.uid?'当前 UID 资料用于原生读取和查看历史。':(autoUid?'读取时会自动识别当前游戏 UID 并建立或匹配资料。':'这是待绑定的旧资料，原生读取前必须手动绑定 UID。')}</small>`;
       legacyAccountLabel.replaceWith(picker);
     }
     panel.querySelector('#visionMode').value=mode;

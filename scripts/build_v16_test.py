@@ -58,6 +58,10 @@ def verify(exe: Path) -> None:
     }
     if not required_entries.issubset(entries):
         raise RuntimeError('V1.6 public or upstream license files missing from EXE: ' + repr(sorted(required_entries - entries)))
+    if 'inventory.account_uid_reader' not in modules:
+        raise RuntimeError('UID auto-read module missing from EXE')
+    if any(str(entry).replace('\\', '/').lower().endswith('kekenativereader.dll') for entry in archive.toc):
+        raise RuntimeError('Unsafe legacy process-memory UID library was bundled into EXE')
 
 
 verify(staged)
