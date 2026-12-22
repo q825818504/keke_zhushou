@@ -1,5 +1,6 @@
 """Pinned bundle verification and opt-in, reversible game-directory deployment."""
 from pathlib import Path
+from datetime import datetime, timezone
 import ctypes
 from ctypes import wintypes
 import hashlib
@@ -12,6 +13,9 @@ import subprocess
 import sys
 import threading
 import diagnostics
+from game_directory import find_game_directories
+from native.runtime_check import (d3d12_metadata, deployment_blockers, runtime_issues,
+                                  runtime_libraries, system_folder, timestamp_matches)
 
 IDENTITY = json.loads((Path(__file__).parent / 'component-identity.json').read_text(encoding='utf-8'))
 UPGRADE_HINT = '检测到可可助手部署的旧版组件。请退出游戏，点击“移除助手部署的组件”，再点击“一键部署组件”。'
@@ -128,11 +132,12 @@ class ComponentManager:
         return path
 
     def _game_directory(self, value):
-        if not isinstance(value,str) or not value.strip() or len(value)>1024:raise ValueError('请选择HTGame.exe所在文件夹')
-        root=Path(value.strip().strip(chr(34))).expanduser().resolve()
-        if root.name.lower()=='htgame.exe':root=root.parent
-        if not root.is_dir() or not (root/'HTGame.exe').is_file():raise ValueError('此文件夹没有HTGame.exe，请选择游戏实际程序目录')
-        return root
+        if not isinstance(value,str) or not value.strip() or len(value)>1024:
+            raise ValueError('请选择HTGame.exe所在文件夹，可点击“检测游戏目录”或“浏览…”')
+        matches=find_game_directories(value,discover=False)
+        if not matches:raise ValueError('此文件夹没有HTGame.exe，请选择游戏实际程序目录')
+        if len(matches)!=1:raise ValueError('找到多份游戏，请指定要操作的 HTGame.exe 所在目录')
+        return Path(matches[0])
 
     def _files(self, root):
         rows=[]
@@ -145,21 +150,76 @@ class ComponentManager:
                 'expected_sha256':expected,'observed_sha256':observed})
         return rows
 
+    def _host_status(self, root, files, record):
+        host=self.identity.get('roles',{}).get('host','d3d12.dll')
+        row=next((r for r in files if r['file']==host),None)
+        if not row:return {'state':'not_checked','managed':False}
+        observed=row['observed_sha256']
+        state=row['state']
+        if observed and state=='conflict' and any(
+                old.get(host)==observed for old in self.identity.get('previous_deployments',[])):
+            state='previous'
+        managed=bool(observed and record and record['created'].get(host)==observed)
+        crashes=diagnostics.possible_host_crashes(root)
+        if crashes and observed:
+            game=d3d12_metadata(root)
+            system=d3d12_metadata(system_folder())
+            if game and system:
+                crashes=[r for r in crashes if r.get('module_location')=='application'
+                         or timestamp_matches(r,game,system)!=['system']]
+        written=record.get('host_written_utc') if managed else None
+        if isinstance(written,str):
+            try:
+                start=datetime.fromisoformat(written)
+                crashes=[r for r in crashes if datetime.fromisoformat(r['time'].replace('Z','+00:00'))>=start]
+                written=start.isoformat()
+            except (TypeError,ValueError):
+                written=None
+        else:written=None
+        return {'state':state,'managed':managed,'sha256':observed,'host_written_utc':written,
+                'possible_crashes':len(crashes)}
+
+    def compatibility_report(self, game_directory=None):
+        """Current disk state only. Do not change settings or contact a running game."""
+        with self.lock:
+            selected=game_directory or self.config.get('game_directory')
+            report={'state':'not_selected','core_version':self.identity['core_version'],
+                    'expected_host_sha256':self.identity['files'].get('d3d12.dll')}
+            root=None
+            if selected:
+                try:
+                    root=self._game_directory(selected)
+                    files=self._files(root)
+                    record=None
+                    try:
+                        record,previous=self._deployment_record(root)
+                        report['ledger']='previous' if previous else 'present' if record else 'missing'
+                    except (ValueError,OSError):
+                        report['ledger']='unverified'
+                    report.update(state='checked',host=self._host_status(root,files,record),files=files)
+                except (ValueError,OSError):
+                    report['state']='unavailable'
+            report['runtime_libraries']=runtime_libraries(root)
+            report['system_d3d12']=d3d12_metadata(system_folder())
+            if report['state']=='checked':
+                report['game_d3d12']=d3d12_metadata(root)
+            return report
+
     def inspect(self, game_directory=None):
         with self.lock:
             issues=self.verify_bundle()
             processes=self.process_reader()
             selected=game_directory or self.config.get('game_directory') or next((str(Path(p['path']).parent) for p in processes if p.get('path')), '')
-            files=[];root=None;previous=False
+            files=[];root=None;previous=False;record=None
             if selected:
                 try:
                     root=self._game_directory(selected)
                     files=self._files(root)
-                    if self.identity.get('previous_deployments'):
-                        _,previous=self._deployment_record(root)
+                    record,previous=self._deployment_record(root)
                 except (ValueError,OSError) as error:issues.append(str(error))
             if processes and not selected:
-                issues.append('当前权限无法获取游戏路径，请手动选择HTGame.exe目录或以管理员身份运行助手')
+                issues.append('请点击“检测游戏目录”或“浏览…”选择 HTGame.exe 所在目录')
+            host=self._host_status(root,files,record)
             if root:
                 self.config['game_directory']=str(root)
                 atomic_json(self.directory/'settings.json',self.config)
@@ -215,18 +275,23 @@ class ComponentManager:
                 except Exception as error:
                     pipe_enumeration='error';pipe_error=error_summary(error)
                     issues.append('无法枚举原生端点：'+pipe_error['message'])
-            # Required CRT presence is separate from the runtime plugin handshake.
-            crt=[]
-            if os.name=='nt':
-                system=Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32'
-                crt=[{'file':n,'present':(system/n).is_file()} for n in ('vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll')]
-            for row in crt:
-                if not row['present']:issues.append('缺少Microsoft VC++ x64运行库：'+row['file'])
+            if host['state'] in ('current','previous') and not host['managed']:
+                issues.append('游戏目录已有相同或历史版本的 d3d12.dll，未核实为助手新增，移除时会保留。')
+            crt=runtime_libraries(root)
+            issues.extend(runtime_issues(crt))
             endpoint_scan_state='error' if pipe_enumeration=='error' else 'unsupported' if pipe_enumeration=='not_supported' else 'found' if endpoints else 'not_found'
-            if previous:message=UPGRADE_HINT
+            if host.get('possible_crashes') and host['managed']:
+                message='近期有涉及 d3d12.dll 的游戏崩溃，原因尚未确认。请退出游戏，点击“移除助手部署的组件”，先用原启动器测试，不要立即重新部署。'
+            elif previous:message=UPGRADE_HINT
+            elif host['state'] in ('previous','conflict'):
+                message='游戏目录已有其他版本的 d3d12.dll，无法确认归属。请先核对来源，本次不会覆盖或移除这个文件。'
+            elif not selected:message='请先检测游戏目录或选择 HTGame.exe 所在文件夹。'
+            elif not files:message='无法核对所选游戏目录，请检查下方提示。'
+            elif deployment_blockers(crt):message='运行库检查未通过，请先处理下方问题。已部署的组件仍可移除。'
             elif endpoint_scan_state=='error':message='原生端点枚举失败；详细错误已记录到诊断日志'
             elif endpoints:message='原生端点已出现；同步时还会核对协议与快照'
-            elif not processes:message='未发现正在运行的游戏进程；登录游戏后重新检测'
+            elif not processes and host['state']=='missing':message='游戏未运行，当前目录未部署 d3d12.dll。'
+            elif not processes:message='未发现正在运行的游戏进程，登录游戏后可重新检测连接。'
             elif game_path_matches_process is False:message='核对目录与正在运行的游戏目录不一致；请确认游戏路径'
             elif modules['host_state']=='not_loaded':message='游戏未从当前核对目录加载 d3d12 组件宿主；请确认目录并从原启动器重启游戏'
             elif modules['host_state']=='loaded' and modules['capture_state']=='not_loaded':message='组件宿主已加载，未检测到当前目录的采集插件或对应端点。请检查组件文件和诊断日志。'
@@ -240,12 +305,12 @@ class ComponentManager:
                 'files':files,'deployment_ready':bool(files) and all(r['state']=='current' for r in files),
                 'modules':modules,'endpoint_present':bool(endpoints),'endpoint_scan_state':endpoint_scan_state,
                 'endpoint_enumeration':{'state':pipe_enumeration,'error':pipe_error,'capture_pipe_names':capture_pipes,'process_matches':pipe_matches},
-                'endpoints':endpoints,'runtime_libraries':crt,'issues':issues,'message':message,
+                'endpoints':endpoints,'runtime_libraries':crt,'host':host,'issues':issues,'message':message,
                 'sdk_note':'开发SDK不需要单独安装；运行能力由插件提供。当前端点出现不代表协议握手或数据读取成功。'}
             diagnostics.event('原生环境检测',layout=result['layout'],core_version=result['core_version'],platform_supported=result['platform_supported'],
                 bundle_ready=result['bundle_ready'],deployment_ready=result['deployment_ready'],game_directory=result['game_directory'],
                 running_game_directories=process_directories,game_path_matches_process=game_path_matches_process,processes=processes,
-                files=files,modules=modules,endpoint_enumeration=result['endpoint_enumeration'],runtime_libraries=crt,issues=issues)
+                files=files,host=host,modules=modules,endpoint_enumeration=result['endpoint_enumeration'],runtime_libraries=crt,issues=issues)
             self.last=result
             return result
 
@@ -284,10 +349,31 @@ class ComponentManager:
             return record,False
         # On interrupted removals the original set must still match one complete
         # historical deployment. Never reclaim ownership of files already removed.
-        if not created or {**removed,**created} not in self.identity.get('previous_deployments',[]):
+        original={**removed,**created}
+        previous=self.identity.get('previous_deployments',[])
+        if not created or (original not in previous and not self._shared_plugin_upgrade(root,original,previous)):
             raise ValueError('部署记录与已知版本不匹配，未修改组件')
         for name,expected in created.items():self._managed_target(root,name,expected)
         return record,True
+
+    def _shared_plugin_upgrade(self, root, original, previous):
+        """An old install may have added the host but reused matching plugin files.
+
+        Accept only an exact historical host-only version transition. Every omitted
+        file must still match both releases. Never add skipped files to the ledger.
+        """
+        host=self.identity.get('roles',{}).get('host','d3d12.dll')
+        current={name:self.identity['files'][name] for name in self.identity['deployment']}
+        if host not in original or original[host]==current.get(host) or not original.keys()<current.keys():
+            return False
+        historical={**current,host:original[host]}
+        if historical not in previous or any(historical[name]!=value for name,value in original.items()):
+            return False
+        for name in current.keys()-original.keys():
+            path=self._target(root,name)
+            if not path.is_file() or digest(path)!=current[name]:
+                return False
+        return True
 
     def deploy(self, game_directory):
         with self.lock:
@@ -300,6 +386,11 @@ class ComponentManager:
             rows=self._files(root)
             conflicts=[r['file'] for r in rows if r['state']=='conflict']
             if conflicts:raise ValueError('已有不同版本组件或其他模组，未覆盖：'+', '.join(conflicts))
+            crt=runtime_libraries(root)
+            blockers=deployment_blockers(crt)
+            if blockers:
+                diagnostics.event('部署前运行库检查失败',runtime_libraries=crt)
+                raise ValueError('未部署组件。'+' '.join(blockers))
             ledger=self._ledger(root)
             if record is None:record={'directory':str(root),'created':{},'layout':self.identity['layout']}
             written=[]
@@ -316,6 +407,7 @@ class ComponentManager:
                         if target.exists():raise ValueError('目标文件在部署时发生变化：'+name)
                         temporary.rename(target)
                         written.append((name,target));record['created'][name]=self.identity['files'][name]
+                        if name=='d3d12.dll':record['host_written_utc']=datetime.now(timezone.utc).isoformat()
                         atomic_json(ledger,record)
                     finally:temporary.unlink(missing_ok=True)
             except Exception:
@@ -327,7 +419,9 @@ class ComponentManager:
                         target.unlink();record['created'].pop(name,None)
                 atomic_json(ledger,record)
                 raise
-            result=self.inspect(str(root));result['message']='组件已准备。请通过原游戏启动器启动游戏并登录，再进行原生同步。'
+            result=self.inspect(str(root))
+            if not result['host'].get('possible_crashes'):
+                result['message']='组件已准备。请通过原游戏启动器启动游戏并登录，再进行原生同步。'
             self.last=result
             return result
 
@@ -348,7 +442,10 @@ class ComponentManager:
                 if previous and created:record.setdefault('removed',{})[name]=expected
                 else:record.pop('removed',None)
                 atomic_json(ledger,record)
-            result=self.inspect(str(root));result['message']='已移除可可助手本次新增的组件；原先存在的组件保留。'
-            if previous:result['message']='已移除可可助手部署的旧版组件。请点击“一键部署组件”安装新版。'
+            result=self.inspect(str(root))
+            if result['host']['state']!='missing':
+                result['message']='已处理助手登记的文件。游戏目录仍有 d3d12.dll，未核实为助手新增，已保留。请核对文件来源。'
+            else:
+                result['message']='已移除助手新增的组件，原有文件保留。请先通过原启动器测试游戏能否正常启动。'
             self.last=result
             return result

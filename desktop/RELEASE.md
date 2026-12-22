@@ -25,7 +25,9 @@ Gitee：`https://gitee.com/Alime17/koko-assistant-update.git`，只维护 `READM
 .venv-ocr/Scripts/python.exe desktop/build.py admin --dist-dir dist/windows/admin
 ```
 
-完整发行产物位于 `dist/windows/releases/v1.0`，文件清单为 `release-artifacts.json`。首次构建会下载官方 WebView2 x64 完整安装文件及 VC++ x64 安装文件，验证微软 Authenticode 签名后分块。每块 90 MiB，适应 Gitee 每个附件 100 MB 限制。附件总配额有限，发布历史不能无限保留；当前工具不会自动删除线上版本，Gitee 拒绝上传时不会切换最新清单。相同哈希内容在后续发行中复用已核验附件。
+完整发行产物位于 `dist/windows/releases/v<版本>`，文件清单为 `release-artifacts.json`。首次构建会下载官方 WebView2 引导安装器及 VC++ x64 安装文件，验证微软 Authenticode 签名后分块。每块最大 90 MiB，适应 Gitee 每个附件 100 MB 限制。相同哈希的内容可复用已核验附件。
+
+维护者已授权后续发布沿用以下配额处理方式。正式发布时若附件空间不足，按附件从旧到新的顺序，先校验并备份，再移除两个在用通道及待发版本均不引用的旧附件。压缩包分块整体处理，空间够用即停止，无需逐次确认。保留发行记录、标签和仍被引用的共享资源。仅打包或测试时不清理远端附件。本地发布工具将归档保存在维护机 `dist/windows/releases/archived-attachments/`。云端临时运行环境不执行删除。
 
 打开 `dist/windows/admin/KekeAssistantAdmin.exe`，选择本项目资料库。在“资料同步”中配置具有指定 Gitee 仓库发布权限的个人访问令牌。输入框内容不会写入日志、Git 或用户安装包；发布令牌和 Ed25519 私钥使用维护电脑当前 Windows 用户的 DPAPI 加密保存。
 
@@ -189,3 +191,11 @@ Windows x64 用户端 1.16（程序修订 0）与公共配置 r31 同步发布�
 - Gitee 新增 7 个附件，10 个下载项全部通过匿名下载和哈希校验。1.9 旧通道保持不变。1.14 安装器已校验归档并下架，旧链接失效。
 - 已验证正式包启动、原生组件与 OCR。隔离环境从 1.15 / r30 在线升级至 1.16 / r31，保留测试账号和 Ultra 配置，并复用图片缓存。未连接实际游戏测试。
 - [用户更新说明](releases/user/v1.16.md)和[完整产物校验值、归档及测试记录](releases/v1.16.md)。
+
+## v1.17 正式发行（2026-12-22）
+
+Windows x64 用户端 1.17，程序修订 0，公共配置 r32。新增游戏启动兼容性检查，修复复用插件后升级无法移除旧宿主、诊断包丢失近期日志的问题。原生二进制组件和配置内容与 1.16 相同。
+
+- [下载 1.17 安装器](https://gitee.com/Alime17/koko-assistant-update/releases/download/v1.17/KokoAssistantSetup-v1.17-4abaf3dd8774.exe)，SHA-256 为 `4abaf3dd8774e01f11d71c66b4b4b0fd245911e1908e49e1a9adda48a605bb3f`。
+- 10 项下载通过匿名校验，v2 程序和配置签名已核实，旧通道 1.9 / r24 保持不变。1.16 / r31 到 1.17 / r32 的隔离在线升级、账号与 Ultra 设置保留、图片缓存复用及正式程序自检均已通过。
+- [用户更新说明](releases/user/v1.17.md)和[正式产物、配额归档及验证记录](releases/v1.17.md)。

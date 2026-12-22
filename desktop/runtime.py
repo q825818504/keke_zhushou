@@ -252,7 +252,9 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
                     if not 0<=length<=4096:raise ValueError('请求太大')
                     body=json.loads(self.rfile.read(length) or '{}')
                     if path=='/diagnostics/export':
-                        file=diagnostics.export();os.startfile(str(file.parent))
+                        manager=getattr(inventory,'components',None)
+                        file=diagnostics.export(getattr(manager,'compatibility_report',None))
+                        os.startfile(str(file.parent))
                         self.inventory_json({'file':str(file)})
                     elif path=='/diagnostics/refresh':
                         diagnostics.refresh_windows_events();self.inventory_json(diagnostics.recent())
@@ -403,6 +405,8 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
                     if not inventory.components:raise ValueError('此版本尚未内置原生组件')
                     action=path.rsplit('/',1)[1]
                     method={'check':inventory.components.inspect,'deploy':inventory.components.deploy,'remove':inventory.components.remove}[action]
+                    if action=='check':
+                        diagnostics.refresh_windows_events()
                     diagnostics.event('原生组件操作开始',action=action,requested_game_directory=body.get('game_directory'),
                         risk_mode_enabled=bool(native_risk['acknowledged'] and native_risk['enabled']))
                     with inventory.lock:

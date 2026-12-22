@@ -24,7 +24,7 @@ const root = path.resolve(__dirname, '..');
         account_profiles:[{account:'测试',display_name:bound?'测试账号 · UID 12345678':'未绑定资料',uid:bound?'12345678':null}]
       }});
       if (pathname === '/vision/status') return route.fulfill({json:{token:'test',job:{running:false}}});
-      if (pathname.startsWith('/inventory/game-directory/')) {
+      if (pathname.startsWith('/inventory/game-directory/') || pathname.startsWith('/inventory/components/')) {
         calls.push([pathname,req.postDataJSON(),req.headers()['x-keke-inventory']]);
         const item = replies.shift();
         if (!item) throw Error('unexpected directory request');
@@ -97,9 +97,45 @@ const root = path.resolve(__dirname, '..');
     assert.equal(await panel.locator('#nativeUid').inputValue(),'');
     assert.ok(await panel.getByRole('button',{name:'绑定 UID'}).isVisible());
     assert.equal(await field.inputValue(),first);
+    const result = panel.locator('#gameDirectoryCheck');
+    const check = panel.locator('[data-native=check]'), remove = panel.locator('[data-native=remove]');
+    const detected = {game_directory:first,core_version:'0.4.8',bundle_ready:true,game_running:false,
+      host:{state:'previous',managed:true,possible_crashes:6},files:[{file:'d3d12.dll',state:'conflict'}],
+      runtime_libraries:[{file:'msvcp140.dll',source:'game',version:'14.32.31326.0',state:'older'},
+        {file:'msvcp140_atomic_wait.dll',source:'system',present:false,state:'missing'}],
+      message:'近期有涉及 d3d12.dll 的游戏崩溃。请先移除助手部署的组件。',issues:['运行库缺少函数，请核对。']};
+    replies.push(detected);
+    await field.fill(first+'\\HTGame.exe');
+    await check.click();
+    await result.getByText(/近期有涉及/).waitFor();
+    assert.equal(await field.inputValue(),first);
+    assert.deepEqual(calls.at(-1),['/inventory/components/check',{game_directory:first+'\\HTGame.exe'},'test']);
+    assert.equal(await result.getByText(/d3d12.dll · 旧版 · 助手部署/).getAttribute('data-tone'),'warning');
+    assert.equal(await result.getByText(/游戏目录 · msvcp140.dll .*版本偏旧/).getAttribute('data-tone'),'warning');
+    assert.equal(await result.getByText(/msvcp140_atomic_wait.dll · 缺少/).getAttribute('data-tone'),'error');
+    assert.equal(await panel.locator('[data-native=deploy]').isDisabled(),true);
+    assert.equal(await remove.isEnabled(),true);
+    await result.locator('#componentFileAudit summary').click();
+    assert.ok(await result.getByText('助手部署的旧版，可移除').isVisible());
+    assert.equal(await result.getByText('不同文件，保留').count(),0);
+    for (const width of [960,440]) {
+      await page.setViewportSize({width,height:780});
+      assert.ok(await result.evaluate(node=>node.scrollWidth <= node.clientWidth+1),'compatibility result fits '+width);
+    }
+    await page.setViewportSize({width:960,height:780});
+    if (process.argv[3]) await panel.locator('#readComponents').screenshot({path:process.argv[3]});
+    replies.push({...detected,host:{state:'missing',managed:false},files:[{file:'d3d12.dll',state:'missing'}],
+      message:'已移除助手新增的组件，请先使用原启动器测试。'});
+    await remove.click();
+    await result.getByText(/已移除助手/).waitFor();
+    assert.deepEqual(calls.at(-1),['/inventory/components/remove',{game_directory:first},'test']);
+    assert.equal(await result.getByText(/游戏目录 d3d12.dll · 未部署/).count(),1);
+    assert.equal(await panel.locator('#nativeRiskMode').isChecked(),false);
+    await field.fill(second);
+    assert.equal(await result.isHidden(),true);
     assert.equal(replies.length,0);
     assert.deepEqual(errors,[]);
-    console.log('PASS: UID visibility, detection, multiple installs, picker, cancel, retry, 4 viewport widths');
+    console.log('PASS: directory picker, 4 widths, runtime warnings, old host recovery with risk mode off');
   } finally {
     await browser.close();
   }

@@ -1,9 +1,7 @@
 """Offline verification for the local 1.6 host, Core, hashes and limits.
 
-This checks the pinned patched bundle that ships in
-desktop/native-components-0.4.8.zip. It does not need the original upstream
-binaries. When the local research fixture test_host_v11.py is present it is
-run as well; a clean clone skips only that extra isolation test.
+The current build/native-components bundle is always checked. The additional
+historical isolation test needs both the v11 test script and the v11 binary.
 """
 from __future__ import annotations
 
@@ -23,6 +21,7 @@ sys.path.insert(0, str(ROOT / "desktop"))
 import build_core_compat_16 as core_builder  # noqa: E402
 import build_host_compat_16 as host_builder  # noqa: E402
 from inventory import snapshot as parser  # noqa: E402
+from native.runtime_check import RUNTIME_IMPORTS, TOOLSET  # noqa: E402
 
 
 def sha(path: Path) -> str:
@@ -35,6 +34,27 @@ def sha(path: Path) -> str:
 
 def load_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def check_runtime_requirements(bundle: Path, deployment: list[str]) -> None:
+    """Ensure the installer and deployment check still cover the packaged DLLs."""
+    imports = {}
+    linkers = []
+    for name in deployment:
+        if not name.endswith('.dll'):
+            continue
+        with pefile.PE(str(bundle / name), fast_load=True) as pe:
+            header = pe.OPTIONAL_HEADER
+            linkers.append((header.MajorLinkerVersion, header.MinorLinkerVersion))
+            pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_IMPORT']])
+            for module in pe.DIRECTORY_ENTRY_IMPORT:
+                dll = module.dll.decode('ascii').lower()
+                if dll.startswith(('msvcp', 'vcruntime', 'concrt')):
+                    imports.setdefault(dll, set()).update(item.name for item in module.imports)
+    assert max(linkers) == TOOLSET, linkers
+    assert imports.keys() == RUNTIME_IMPORTS.keys(), imports.keys()
+    for dll, required in RUNTIME_IMPORTS.items():
+        assert set(required) <= imports[dll], dll
 
 
 def main() -> None:
@@ -50,6 +70,7 @@ def main() -> None:
     # The signed plugins, their signatures and the static database must match
     # the pinned official 0.4.8 host deployment and the current bundle.
     deployment = identity["deployment"]
+    check_runtime_requirements(bundle_host.parent, deployment)
     previous = identity.get("previous_deployments") or []
     assert previous, "platform profile identity must retain previous deployments"
     official = [entry for entry in previous
@@ -114,8 +135,9 @@ def main() -> None:
     assert parser.PAGE_TIMEOUT >= 60 and parser.STATUS_TIMEOUT >= 15
 
     fixture = ROOT / "build/compat-research/test_host_v11.py"
-    host_test_note = "fixture unavailable"
-    if fixture.is_file():
+    historical_host = fixture.parent / "compat-host-v11/d3d12.dll"
+    host_test_note = "optional v11 isolation test skipped: historical script or DLL unavailable"
+    if fixture.is_file() and historical_host.is_file():
         host_test = subprocess.run(
             [sys.executable, str(fixture)],
             capture_output=True,

@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 import subprocess
 from update_protocol import download_package
+from native.runtime_check import runtime_libraries
 
 DOWNLOADS={
     # Evergreen Bootstrapper（约 1.8 MB）：运行时自己联网装完整包，避免在 Gitee 附件里
@@ -24,8 +25,9 @@ def present(name):
                 result=winreg.QueryValueEx(key,value)[0]
                 if result and result!='0.0.0.0':
                     if name=='vcredist':
-                        system=Path(os.environ.get('SystemRoot','C:/Windows'))/'System32'
-                        if not all((system/n).is_file() for n in ('vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll')):continue
+                        libraries = runtime_libraries()
+                        if not libraries or any(row['state'] != 'ok' for row in libraries):
+                            continue
                     return True
         except OSError: pass
     return False

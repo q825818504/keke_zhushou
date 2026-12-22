@@ -15,7 +15,7 @@ window.KekeVision = (() => {
     if(/失败0(?:张|个)|未发现新增|本批次未保存/.test(value))return 'success';
     if(/失败|错误|无法|冲突|不完整|\berror\b|\bexception\b/i.test(value))return 'error';
     if(/正在|连接中|读取中|识别中|准备OCR|检测中/.test(value))return 'working';
-    if(/尚未|未发现|未运行|未部署|缺少|请退出|请通过|需要/.test(value))return 'warning';
+    if(/尚未|未发现|未运行|未部署|缺少|请退出|请通过|需要|崩溃|已保留|未通过|未核实|低于/.test(value))return 'warning';
     if(/成功|已保存|已准备|匹配|通过|已发现|已移除|完成/.test(value))return 'success';
     return 'info';
   };
@@ -25,7 +25,7 @@ window.KekeVision = (() => {
   const validUid=value=>/^\d{8,20}$/.test(value) && BigInt(value)<=18446744073709551615n;
   let status=null,nativeStatus=null,batch=null,account='默认账号',accountPinned=false,mode='native',timer=null,history=[],message='',busy=false,page=0;
   let directoryDraft=null,countDraft='',uidDraft=null,nativeUidDraft=null,selectedFiles=[],selectedFileInputs={},requestedBatch=null;
-  let directoryPending='',directoryNotice=null,directoryChoices=[];
+  let directoryPending='',directoryNotice=null,directoryChoices=[],componentPending='';
   let componentFilesOpen=false;
   let riskAcknowledged=false,riskEnabled=false,riskNotice=null;
   const isRiskModeEnabled=()=>riskAcknowledged && riskEnabled;
@@ -136,12 +136,13 @@ window.KekeVision = (() => {
     const checked=nativeStatus?.components;
     const key=value=>String(value || '').trim().replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
     const changed=!!checked?.files && key(input.value)!==key(checked.game_directory);
-    panel.querySelector('#gameDirectoryCheck').hidden=changed;
+    panel.querySelector('#gameDirectoryCheck').hidden=changed || !!componentPending;
     if(changed && message && message===checked.message){
       message='';
       panel.querySelector('[data-native="start"]')?.parentElement.querySelector('.inventory-status')?.remove();
     }
-    if(directoryPending)panel.querySelectorAll('#readComponents [data-native]').forEach(button=>{button.disabled=true;});
+    if(directoryPending || componentPending)panel.querySelectorAll('#readComponents [data-native]').forEach(button=>{button.disabled=true;});
+    if(componentPending)panel.querySelectorAll('[data-native="start"],#nativeRiskMode,#visionMode').forEach(control=>{control.disabled=true;});
   }
   async function findDirectory(button){
     if(button.disabled || directoryPending)return;
@@ -166,6 +167,29 @@ window.KekeVision = (() => {
       directoryPending='';paint();
     }
   }
+  function componentBadges(c){
+    const host=c.host;
+    const hostName={current:'当前版本',previous:'旧版',conflict:'其他文件',missing:'未部署'}[host?.state];
+    const onDisk=hostName?stateBadge('游戏目录 d3d12.dll · '+hostName+(host.managed?' · 助手部署':''),
+      host.state==='current'?'success':host.state==='missing'?'info':'warning'):'';
+    const runtime=(c.runtime_libraries || []).map(row=>{
+      const state=row.state || (row.present?'ok':'missing');
+      const label={ok:'已核对',missing:'缺少',wrong_architecture:'架构不匹配',invalid:'文件无效',
+        missing_exports:'缺少函数',older:'版本偏旧',unverified:'无法核验'}[state] || '未知';
+      const where=row.source==='game'?'游戏目录':'系统';
+      return stateBadge(`${where} · ${row.file}${row.version?' '+row.version:''} · ${label}`,
+        state==='ok'?'success':['older','unverified'].includes(state)?'warning':'error');
+    }).join('');
+    return onDisk+runtime;
+  }
+  function componentFileBadge(row,host){
+    if(row.file==='d3d12.dll' && host?.state==='previous')
+      return stateBadge(host.managed?'助手部署的旧版，可移除':'旧版文件，未登记或未通过核对，将保留','warning');
+    if(row.file==='d3d12.dll' && host?.state==='current' && !host.managed)
+      return stateBadge('版本匹配，原有文件将保留','info');
+    return stateBadge(({current:'匹配',missing:'未部署',conflict:'不同文件，保留'}[row.state]||row.state),
+      row.state==='current'?'success':'warning');
+  }
   function nativePane(){
     const job=nativeStatus?.job,running=!!job?.running,c=nativeStatus?.components;
     const selectedProfile=(nativeStatus?.account_profiles || []).find(row=>row.account===account);
@@ -187,11 +211,21 @@ window.KekeVision = (() => {
       <div class="inventory-actions"><button class="primary-button" data-native="start" ${running || !nativeStatus || !isRiskModeEnabled() || (!hasBoundUid && !autoUid)?'disabled':''}>${running?'读取中…':'读取所有数据'}</button>${running?'<button class="ghost-button" data-native="cancel">取消读取</button>':''}${readStatus?statusNotice(readStatus,tone):''}</div>
       ${(running || job?.account===account) && Number.isSafeInteger(job?.elapsed_seconds)?`<p class="inventory-progress-label" data-native-progress>${esc(readProgress(job))}</p>`:''}
       ${failures.length?`<details id="nativeReadFailures" class="inventory-metadata"><summary>查看失败原因（${failures.length} 类）</summary><pre>${failures.map(([kind,result])=>esc(nativeDomains[kind] || kind)+' · '+esc(result.error || '未提供具体原因')).join('\n')}</pre></details>`:''}
-      <div id="readComponents" class="inventory-component-setup"><h3>环境检测与组件部署</h3><p>首次使用：退出游戏 → 检测环境 → 部署组件 → 通过原游戏启动器启动并登录 → 读取数据。</p>
-      ${directoryControls(c?.game_directory,running || nativeStatus?.equipment_job?.running || nativeStatus?.native_operation)}
+      <div id="readComponents" class="inventory-component-setup"><h3>环境检测与组件部署</h3><p>首次使用请先退出游戏，选择目录并检测环境。部署后使用原启动器进入游戏。</p>
+      <p>部署后游戏闪退时，请退出游戏并移除助手部署的组件，再用原启动器测试。移除无需开启风险模式，关闭风险模式不会移除文件。</p>
+      ${directoryControls(c?.game_directory,running || componentPending || nativeStatus?.equipment_job?.running || nativeStatus?.native_operation)}
       <div class="inventory-actions"><button class="ghost-button" data-native="check" ${running || !nativeStatus?'disabled':''}>检测环境</button><button class="ghost-button" data-native="deploy" ${running || !nativeStatus || !isRiskModeEnabled()?'disabled':''}>一键部署组件</button><button class="ghost-button" data-native="remove" ${running || !nativeStatus?'disabled':''}>移除助手部署的组件</button></div>
+      ${componentPending?statusNotice(({check:'正在核对组件与近期崩溃记录…',deploy:'正在检查运行库并部署组件…',remove:'正在移除助手部署的组件…'})[componentPending],'working'):''}
       <div id="gameDirectoryCheck">${statusNotice(c?.message || '检测后显示组件与游戏连接情况。',c?stateTone(c.message):'info')}
-      ${c?.files?`<div class="inventory-state-list" aria-label="组件环境状态">${stateBadge('内置组件 · '+(c.bundle_ready?'校验通过':'不完整'),c.bundle_ready?'success':'error')}${stateBadge('游戏部署 · '+(c.deployment_ready?'文件匹配':'尚未完整匹配'),c.deployment_ready?'success':'warning')}${stateBadge('游戏进程 · '+(c.game_running?'运行中':'未运行'),c.game_running?'success':'info')}${stateBadge('游戏路径 · '+(c.game_path_matches_process===true?'一致':c.game_path_matches_process===false?'不一致':'无法核对'),c.game_path_matches_process===true?'success':c.game_path_matches_process===false?'warning':'info')}${moduleBadge('组件宿主',c.modules?.host_state)}${moduleBadge('采集插件',c.modules?.capture_state,'未检测到')}${stateBadge('原生端点 · '+endpointLabel,endpointTone)}${(c.runtime_libraries||[]).map(row=>stateBadge('VC++ · '+row.file+(row.present?' 已安装':' 缺少'),row.present?'success':'error')).join('')}</div><details id="componentFileAudit" class="inventory-metadata" ${componentFilesOpen?'open':''}><summary>组件文件核对明细</summary><ul class="inventory-component-files">${c.files.map(row=>`<li><span>${esc(row.file)}</span>${stateBadge(({current:'匹配',missing:'未部署',conflict:'不同文件，保留'}[row.state]||row.state),row.state==='current'?'success':row.state==='missing'?'warning':'warning')}</li>`).join('')}</ul></details>${c.issues?.length?statusNotice(c.issues.join('；')):''}`:''}
+      ${c?.files?`<div class="inventory-state-list" aria-label="组件环境状态">
+        ${stateBadge('内置组件 · '+(c.bundle_ready?'校验通过':'不完整'),c.bundle_ready?'success':'error')}
+        ${c.files.length?stateBadge('游戏部署 · '+(c.deployment_ready?'文件匹配':c.files.every(r=>r.state==='missing')?'未部署':'尚未完整匹配'),c.deployment_ready?'success':c.host?.state==='missing'?'info':'warning'):''}
+        ${stateBadge('游戏进程 · '+(c.game_running?'运行中':'未运行'),c.game_running?'success':'info')}
+        ${c.game_running?stateBadge('游戏路径 · '+(c.game_path_matches_process===true?'一致':c.game_path_matches_process===false?'不一致':'无法核对'),c.game_path_matches_process===true?'success':c.game_path_matches_process===false?'warning':'info'):''}
+        ${['loaded','not_loaded'].includes(c.modules?.host_state)?moduleBadge('组件宿主',c.modules.host_state)+moduleBadge('采集插件',c.modules.capture_state,'未检测到'):''}
+        ${c.game_running?stateBadge('原生端点 · '+endpointLabel,endpointTone):''}${componentBadges(c)}
+      </div>${c.files.length?`<details id="componentFileAudit" class="inventory-metadata" ${componentFilesOpen?'open':''}><summary>组件文件核对明细</summary><ul class="inventory-component-files">${c.files.map(row=>`<li><span>${esc(row.file)}</span>${componentFileBadge(row,c.host)}</li>`).join('')}</ul></details>`:''}
+      ${c.issues?.length?statusNotice(c.issues.join(' '),'warning'):''}`:''}
       </div><p>运行组件已内置。检测缺少 VC++ x64 运行库时，可安装 <a href="https://aka.ms/vc14/vc_redist.x64.exe" target="_blank" rel="noopener">Microsoft官方运行库</a> 后重新检测。</p></div></section>`;
   }
   function visionPane(){
@@ -274,8 +308,16 @@ window.KekeVision = (() => {
             nativeStatus.account_profiles=result.account_profiles;
             account=result.source?.account || account;nativeUidDraft=null;message='UID 已手动绑定。';paint();
           }else if(['check','deploy','remove'].includes(action)){
-            const result=await request('/inventory/components/'+action,{game_directory:panel.querySelector('#readGameDirectory').value});
-            nativeStatus.components=result;message=result.message;paint();
+            if(componentPending || directoryPending)return;
+            const game_directory=panel.querySelector('#readGameDirectory').value;
+            componentPending=action;paint();
+            try{
+              const result=await request('/inventory/components/'+action,{game_directory});
+              nativeStatus.components=result;
+              directoryDraft=result.game_directory || game_directory;
+              message=result.message;
+            }finally{componentPending='';}
+            paint();
           }else if(action==='start'){
             await startNativeRead(account);
           }else{

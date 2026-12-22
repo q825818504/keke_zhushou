@@ -1,0 +1,4 @@
+# Preserve the byte sequences recorded in resources/resource-manifest.json.
+resources/config/stats.json text eol=lf
+resources/model-manifest.json text eol=crlf
+resources/resource-manifest.json text eol=lf

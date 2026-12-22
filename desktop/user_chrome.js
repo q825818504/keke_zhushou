@@ -83,7 +83,7 @@ window.addEventListener('DOMContentLoaded', () => {
     let dialog=document.querySelector('#diagnosticsDialog');
     if(!dialog){
       dialog=document.createElement('dialog');dialog.id='diagnosticsDialog';
-      dialog.innerHTML='<h2>诊断日志</h2><p>查看近期功能错误和 Windows 确认的助手、采集组件、游戏崩溃。导出包不含背包数据和截图。</p><div class="diagnostics-actions"><button data-action="refresh">刷新记录</button><button data-action="export">导出诊断包</button><button data-action="close">关闭</button></div><p role="status"></p><pre></pre>';
+      dialog.innerHTML='<h2>诊断日志</h2><p>查看近期功能错误和 Windows 记录的崩溃。导出包包含日志、已选目录的组件校验结果及运行库版本，不含背包数据、截图或崩溃转储。</p><div class="diagnostics-actions"><button data-action="refresh">刷新记录</button><button data-action="export">导出诊断包</button><button data-action="close">关闭</button></div><p role="status"></p><pre></pre>';
       document.body.append(dialog);
       dialog.addEventListener('click',async event=>{
         const action=event.target.dataset.action;if(!action)return;
@@ -98,7 +98,16 @@ window.addEventListener('DOMContentLoaded', () => {
       });
     }
     function display(data){
-      dialog.querySelector('pre').textContent='系统崩溃记录\n'+(data.crashes.map(row=>`${row.time} · ${row.application} · ${row.module} · ${row.code}`).join('\n') || '近期未发现系统确认的崩溃')+'\n\n功能日志\n'+data.logs;
+      const rows=data.crashes.map(row=>{
+        const time=new Date(row.time);
+        const location={application:'程序目录',system:'系统目录',other:'其他目录',unknown:'路径未知'}[row.module_location];
+        return [Number.isNaN(time.valueOf())?row.time:time.toLocaleString('zh-CN',{hour12:false}),
+          row.application,row.module,location,row.module_version,row.code,
+          row.fault_offset?'偏移 '+row.fault_offset:'',
+          Number.isFinite(row.process_age_ms)?'启动后 '+(row.process_age_ms/1000).toFixed(1)+' 秒':''
+        ].filter(Boolean).join(' · ');
+      });
+      dialog.querySelector('pre').textContent='系统崩溃记录（本地时间）\n'+(rows.join('\n') || '近期未发现系统确认的崩溃')+'\n\n功能日志\n'+data.logs;
       dialog.querySelector('[role=status]').textContent=data.hint;
     }
     dialog.showModal();

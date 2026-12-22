@@ -32,6 +32,7 @@ class NativeDiagnosticsChecks(unittest.TestCase):
     def inspect(self, manager):
         with patch.object(Path,'is_dir',autospec=True,side_effect=lambda path:str(path).casefold() in self.fake_directories), \
              patch.object(Path,'is_file',autospec=True,side_effect=lambda path:str(path).casefold() in self.fake_files), \
+             patch('native.components.find_game_directories',return_value=[str(self.game)]), \
              patch('native.components.digest',side_effect=self.digest), \
              patch('native.components.atomic_json'), \
              patch.object(diagnostics,'event',side_effect=lambda name,**fields:self.events.append((name,fields))):
