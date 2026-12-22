@@ -49,6 +49,7 @@ SMOKE = """(() => {
 def main():
     root = BUNDLE / 'public' if (BUNDLE/'public').exists() else Path(__file__).resolve().parents[1]/'build/desktop/public'
     configuration=None; startup_warning=None
+    guide_required = False
     if '--startup-check' in sys.argv:
         from update_client import check_window, startup_check
         from update_protocol import atomic_json
@@ -67,7 +68,9 @@ def main():
         if not single_instance('可可助手','user'): return
         diagnostics.begin_session()
         from update_client import gate
+        from release_lifecycle import needs_user_guide
         UPDATE_DATA.mkdir(parents=True, exist_ok=True)
+        guide_required = needs_user_guide(sys.executable, APP_DATA, UPDATE_DATA)
         result=gate(json.loads((BUNDLE/'release-info.json').read_text(encoding='utf-8')),root,UPDATE_DATA)
         if result is None: return
         configuration=result['config']; startup_warning=result['warning']
@@ -114,7 +117,8 @@ def main():
     inventory = InventoryService(APP_DATA / "player-inventory", components=components, vision=vision,
                                 uid_reader=read_game_uid, software_root=software_root(sys.executable, getattr(sys, 'frozen', False)))
     server = public_server(root, 0 if args.smoke_report else 8767, workspace=local_workspace if configuration is None else None,
-                           inventory=inventory, vision=vision,configuration=configuration,startup_warning=startup_warning)
+                           inventory=inventory, vision=vision,configuration=configuration,startup_warning=startup_warning,
+                           guide_required=guide_required)
     launch_window("可可助手", "user", server, report=args.smoke_report, screenshot=args.screenshot, smoke_js=SMOKE)
 
 

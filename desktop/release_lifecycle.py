@@ -7,6 +7,41 @@ import os
 import diagnostics
 from update_protocol import atomic_json
 
+
+def needs_user_guide(executable, app_data, update_data):
+    """Decide once per Windows profile, before startup_check writes its version ledger."""
+    current = Path(executable).resolve().parent
+    active = current.parent.parent / 'active-version.json'
+    if current.parent.name.lower() != 'app' or not active.is_file():
+        return False  # Uninstalled builds, including release previews.
+
+    marker = app_data / 'user-guide.json'
+    try:
+        saved = json.loads(marker.read_text(encoding='utf-8'))
+        return saved not in ({'state': 'complete'}, {'state': 'existing'})
+    except ValueError:
+        return True  # A malformed record is not an acknowledgement.
+    except FileNotFoundError:
+        pass
+
+    # Older online installers can install today's build on a clean PC. Their
+    # active-version.json has no first_install flag. Both update channels wrote
+    # their own ledgers before upgrading an existing client (v1.9 and earlier
+    # directly under app_data). No WebView state or old app folders are needed.
+    pointer = json.loads(active.read_text(encoding='utf-8'))
+    existing = pointer.get('first_install') is False or any(
+        (directory / name).is_file()
+        for directory in (app_data, update_data)
+        for name in ('highest-version.json', 'release-seen.json')
+    )
+    atomic_json(marker, {'state': 'existing' if existing else 'pending'})
+    return not existing
+
+
+def complete_user_guide(app_data):
+    atomic_json(app_data / 'user-guide.json', {'state': 'complete'})
+
+
 def cleanup_versions(executable, frozen=False):
     if not frozen:
         return

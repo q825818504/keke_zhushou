@@ -482,6 +482,7 @@ window.KekeRoleBuildStandard = (() => {
   });
   window.addEventListener?.('keke-inventory-synced',()=>{if(!root()?.hidden){if(tab==='game'){refreshSavedView();paint();}else load(account,selectedSource);}});
   return {
+    renderPreview: paint,
     render() { query='';tab='calculate';load(account,selectedSource); },
     refresh() { load(account,selectedSource); }
   };

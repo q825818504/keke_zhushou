@@ -117,10 +117,14 @@ def install(root, public_key, progress, *, minimum=None):
     # must never replace the installed build or the update already offered.
     target=(version(manifest['version']),manifest.get('revision',0))
     active=root/'active-version.json'
+    first_install = True
     if active.is_file():
         old=json.loads(active.read_text(encoding='utf-8'))
         if target < (version(old['version']),old.get('revision',0)):
             raise ValueError('下载源版本早于已安装版本，已停止更新。请稍后重试。')
+        # Setup can run twice before the first launch. Preserve the original
+        # install flag; only the user's guide confirmation records completion.
+        first_install = old.get('first_install') is True
     if minimum and target < (version(minimum['version']),minimum.get('revision',0)):
         raise ValueError('下载源还未同步刚检查到的新版，已停止更新。请稍后重试。')
     from install_space import require
@@ -152,7 +156,8 @@ def install(root, public_key, progress, *, minimum=None):
         launcher=root/'KekeAssistant.exe'
         if not launcher.exists(): shutil.copyfile(sys.executable,launcher)
         atomic_json(root/'installation.json',{'product':'koko-assistant','root':str(root)})
-        atomic_json(root/'active-version.json',{'directory':str(folder.relative_to(root)).replace('\\','/'),'version':manifest['version'],'revision':manifest.get('revision',0)})
+        atomic_json(active, {'directory': folder.relative_to(root).as_posix(), 'version': manifest['version'],
+                             'revision': manifest.get('revision', 0), 'first_install': first_install})
         (root/PENDING).unlink(missing_ok=True)
         archive.unlink(missing_ok=True)
         trim_cache(root/'part-cache')

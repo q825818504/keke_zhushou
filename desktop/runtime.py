@@ -58,7 +58,8 @@ def local_workspace():
     return None
 
 
-def public_server(root: Path, port: int, workspace=None, inventory=None, vision=None, configuration=None, startup_warning=None):
+def public_server(root: Path, port: int, workspace=None, inventory=None, vision=None, configuration=None,
+                  startup_warning=None, guide_required=False):
     inventory_token = secrets.token_urlsafe(32)
     # Consent belongs to this application run, never the persisted account config.
     native_risk = {'acknowledged': False, 'enabled': False}
@@ -223,6 +224,8 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
                     self.send_error(404)
                     return
                 payload = source.read_bytes()
+                if relative == 'index.html' and guide_required:
+                    payload = payload.replace(b'<html', b'<html data-guide-required="true"', 1)
                 if relative=='index.html' and startup_warning:
                     import html
                     notice='<div class="inventory-status" data-tone="warning" role="status">'+html.escape(startup_warning)+'</div>'
@@ -239,13 +242,16 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
             self.wfile.write(payload)
 
         def do_POST(self):
-            nonlocal release_ready
+            nonlocal release_ready, guide_required
             expected_host = '127.0.0.1:' + str(self.server.server_port)
             if (self.headers.get('Host') != expected_host or self.headers.get('Origin') != 'http://' + expected_host
                 or self.headers.get('X-Keke-Inventory') != inventory_token):
                 self.send_error(403)
                 return
             path=urlsplit(self.path).path
+            if guide_required and not (path.startswith('/release/') or path == '/diagnostics/client-error'):
+                self.inventory_json({'error': '请先完成新手引导并点击「已阅读完毕」。'}, 403)
+                return
             if path.startswith('/diagnostics/'):
                 try:
                     length=int(self.headers.get('Content-Length','0'))
@@ -264,12 +270,21 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
                 except Exception:
                     diagnostics.failure('诊断操作失败');self.inventory_json({'error':'诊断操作失败，请查看本地日志'},500)
                 return
-            if path in ('/release/ready','/release/acknowledge'):
-                from release_lifecycle import cleanup_versions,acknowledge
+            if path in ('/release/ready','/release/acknowledge','/release/guide-complete'):
+                from release_lifecycle import cleanup_versions, acknowledge, complete_user_guide
                 length=int(self.headers.get('Content-Length','0'))
                 if not 0<=length<=4096:self.send_error(400);return
                 self.rfile.read(length)
-                if path.endswith('acknowledge'):acknowledge(root,UPDATE_DATA)
+                if path == '/release/guide-complete':
+                    if guide_required:
+                        try:
+                            complete_user_guide(APP_DATA)
+                        except OSError:
+                            diagnostics.failure('新手引导确认未保存')
+                            self.inventory_json({'error': '无法保存阅读记录，请检查磁盘空间和写入权限后重试。'}, 500)
+                            return
+                        guide_required = False
+                elif path.endswith('acknowledge'):acknowledge(root,UPDATE_DATA)
                 elif not release_ready:
                     release_ready=True
                     threading.Thread(target=cleanup_versions,args=(sys.executable,getattr(sys,'frozen',False)),daemon=True,name='release-cleanup').start()

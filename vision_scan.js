@@ -36,6 +36,8 @@ window.KekeVision = (() => {
   }
   function showRiskNotice(){
     if(riskAcknowledged || riskNotice)return;
+    const guide=document.querySelector('#userGuideDialog[open]');
+    if(guide){guide.addEventListener('close',showRiskNotice,{once:true});return;}
     const dialog=document.createElement('dialog');riskNotice=dialog;
     dialog.className='inventory-risk-dialog';dialog.id='nativeRiskDialog';
     dialog.setAttribute('aria-labelledby','nativeRiskTitle');dialog.setAttribute('aria-describedby','nativeRiskDescription');
@@ -376,5 +378,9 @@ window.KekeVision = (() => {
   return {openAccount(value,options={}){account=value || '默认账号';accountPinned=true;mode=options.method || 'native';requestedBatch=options.batchId || null;batch=null;nativeUidDraft=null;page=0;message='';selectedFiles=[];selectedFileInputs={};},
     startNativeRead,
     isRiskModeEnabled,syncRiskState,
+    renderPreview(method){
+      mode=method;nativeStatus={job:{},live_uid_check_available:true};
+      status={job:{message:'等待开始'}};paint();
+    },
     render(){paint();refresh().then(showRiskNotice);}};
 })();

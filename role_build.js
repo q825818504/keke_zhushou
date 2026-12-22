@@ -496,6 +496,12 @@ window.KekeRoleBuild = (() => {
   });
   window.addEventListener?.("keke-inventory-synced", () => { nativeReadBusy=false;if (!root()?.hidden) load(); });
   return {
+    renderPreview(edition, sample) {
+      ultra = edition === 'ultra';
+      tab = ultra ? 'priorities' : 'calculate';
+      snapshot = sample;
+      paint();
+    },
     render(edition = 'plus') {
       if (ultra !== (edition === 'ultra')) {
         root()?.replaceChildren();

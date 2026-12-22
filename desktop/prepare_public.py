@@ -48,6 +48,8 @@ def prepare_public(app_version='1.0',app_revision=0) -> Path:
     (OUTPUT / "styles.css").write_bytes((ROOT / "styles.css").read_bytes())
     (OUTPUT / "desktop.css").write_bytes((ROOT / "desktop/desktop.css").read_bytes())
     (OUTPUT / "desktop.js").write_bytes((ROOT / "desktop/user_chrome.js").read_bytes())
+    for asset in ("user_guide.js", "guide_preview.js", "user_guide.css"):
+        shutil.copyfile(ROOT / "desktop" / asset, OUTPUT / asset)
     shutil.copyfile(ROOT/'desktop/assets/mint-avatar.png',OUTPUT/'mint-avatar.png')
     notes=ROOT/'desktop/releases/user'/('v'+app_version+'.md')
     history=[]
@@ -83,21 +85,36 @@ def prepare_public(app_version='1.0',app_revision=0) -> Path:
         nav += '<button class="user-primary-nav-item" type="button" data-user-route="' + route + '">' + label + (str(badge) if badge else '') + '</button>'
     nav += "</nav>"
     scripts = "".join('<script src="' + path + '"></script>' for path in bundles + ["recommendations.js", "cassette_scoring.js", "drive_layout_solver.js", "terminal_puzzle.js", "inventory_sync.js", "inventory_management.js", "native_assembly_planner.js", "native_assembly.js", "role_build_ultra.js", "role_build.js", "role_build_standard.js", "vision_scan.js", "app.js"])
-    html = (
+    head = (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<title>可可助手</title><link rel="stylesheet" href="styles.css?v={styles_revision}">'
-        f'<link rel="stylesheet" href="desktop.css?v={desktop_styles_revision}"><script src="desktop.js"></script></head>'
-        '<body class="desktop-mode user-mode"><div class="app-shell">'
+        f'<link rel="stylesheet" href="desktop.css?v={desktop_styles_revision}">'
+    )
+    content = (
+        '<div class="app-shell">'
         '<aside class="desktop-sidebar"><div class="desktop-brand"><img class="desktop-app-mark" src="mint-avatar.png" alt="薄荷">'
         '<div><strong>可可助手</strong><small>配队与养成助手</small></div></div>'
         '<p class="desktop-nav-label">功能</p>' + nav +
-        f'<div class="desktop-sidebar-foot">Windows 桌面版 · v{app_version}<br>Ctrl + 1–9 快速切换<br><button id="releaseNotesButton" type="button">更新内容</button><button id="diagnosticsButton" type="button">诊断日志</button></div></aside>'
+        f'<div class="desktop-sidebar-foot">Windows 桌面版 · v{app_version}<br>Ctrl + 1–9 快速切换'
+        '<div class="desktop-utilities"><button id="releaseNotesButton" type="button">更新内容</button><button id="diagnosticsButton" type="button">诊断日志</button></div></div>'
+        '<button id="userGuideButton" type="button" aria-label="使用说明" title="使用说明" aria-haspopup="dialog">'
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">'
+        '<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>'
+        '<span>使用说明</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></aside>'
         '<main class="main-content"><header class="topbar"><div class="breadcrumb"><span>可可助手</span>'
         '<strong id="activeBreadcrumb">自动配队</strong></div></header>' +
-        str(view) + '</main></div>' + str(toast) + scripts + '</body></html>'
+        str(view) + '</main></div>' + str(toast) + scripts
     )
+    html = (head + '<link rel="stylesheet" href="user_guide.css"><script src="user_guide.js"></script>'
+            '<script src="desktop.js"></script></head><body class="desktop-mode user-mode">'
+            + content + '</body></html>')
     (OUTPUT / "index.html").write_text(html, encoding="utf-8")
+    # Same views, own JS state. No desktop startup, service calls or user input in the demo.
+    preview = (head + """<meta http-equiv="Content-Security-Policy" content="connect-src 'none'">"""
+               '</head><body class="desktop-mode user-mode" inert>' + content
+               + '<script src="guide_preview.js"></script></body></html>')
+    (OUTPUT / "guide-preview.html").write_text(preview, encoding="utf-8")
     # Only local images actually referenced by the public bundles enter the release.
     references = set()
     for file in OUTPUT.rglob("*.js"):

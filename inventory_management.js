@@ -396,5 +396,5 @@ window.KekeInventoryManagement = (() => {
     }
   }
   function render() { bind(); paint(); loadData(); }
-  return {render};
+  return {render, renderPreview: paint};
 })();

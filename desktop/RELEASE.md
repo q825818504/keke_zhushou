@@ -199,3 +199,12 @@ Windows x64 用户端 1.17，程序修订 0，公共配置 r32。新增游戏启
 - [下载 1.17 安装器](https://gitee.com/Alime17/koko-assistant-update/releases/download/v1.17/KokoAssistantSetup-v1.17-4abaf3dd8774.exe)，SHA-256 为 `4abaf3dd8774e01f11d71c66b4b4b0fd245911e1908e49e1a9adda48a605bb3f`。
 - 10 项下载通过匿名校验，v2 程序和配置签名已核实，旧通道 1.9 / r24 保持不变。1.16 / r31 到 1.17 / r32 的隔离在线升级、账号与 Ultra 设置保留、图片缓存复用及正式程序自检均已通过。
 - [用户更新说明](releases/user/v1.17.md)和[正式产物、配额归档及验证记录](releases/v1.17.md)。
+
+## v1.18 正式发行（2026-12-22）
+
+Windows x64 用户端 1.18，程序修订 0，公共配置 r33。侧栏底部新增「使用说明」。首次安装需要依次看完 31 步操作演示并点击「已阅读完毕」。升级用户可按需回看，已确认的用户重新打开或更新时无需重复阅读。
+
+- [下载 1.18 联网安装器](https://gitee.com/Alime17/koko-assistant-update/releases/download/v1.18/KokoAssistantSetup-v1.18-5740bbaed579.exe)，SHA-256 为 `5740bbaed579b0fbc4c8b601dd7f2c868061d453f64a9828d7202f39f0d4c84e`。
+- 已匿名核验全部 10 项下载、v2 程序和配置签名以及云端更新说明。旧通道仍为 1.9 / r24。
+- 已验证首次安装、未读完续读、确认失败重试和手动回看。1.17 更新器已在隔离目录联网升级至 1.18，保留测试账号、Ultra 设置和图片缓存，升级后免于强制阅读。
+- [用户更新说明](releases/user/v1.18.md)和[正式产物、归档及验证记录](releases/v1.18.md)。

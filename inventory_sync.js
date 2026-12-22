@@ -243,5 +243,5 @@ window.KekeInventory = (() => {
     };
   }
   function render() { paint(); refresh(); }
-  return {openAccount(value,source='auto'){deletePending=null;noteDraft=null;uidDraft=null;viewedAccount=value;selectedSource=source;page=0;query='';},currentAccount(){return viewedAccount || status?.config?.account || '';},render};
+  return {openAccount(value,source='auto'){deletePending=null;noteDraft=null;uidDraft=null;viewedAccount=value;selectedSource=source;page=0;query='';},currentAccount(){return viewedAccount || status?.config?.account || '';},render,renderPreview:paint};
 })();

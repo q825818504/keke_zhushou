@@ -97,6 +97,9 @@ body.desktop-mode {
 .desktop-mode .desktop-sidebar #userPrimaryNav {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
   gap: 3px;
   width: 100%;
   padding: 0;
@@ -143,10 +146,11 @@ body.desktop-mode {
   font-weight: 650;
 }
 .desktop-mode .desktop-sidebar .user-primary-nav-item.is-active:hover { background: #40309f; }
+.desktop-mode[inert] :is(.user-primary-nav-item, .user-tab) { transition: none; }
 .desktop-mode .desktop-sidebar .user-nav-badge { display: none; }
 .desktop-mode .desktop-sidebar-foot {
   margin-top: auto;
-  padding: 18px 9px 0;
+  padding: 12px 9px 0;
   color: #62626a;
   font-size: 11px;
   line-height: 1.75;
@@ -163,6 +167,25 @@ body.desktop-mode {
   font-size: 12px;
 }
 .desktop-mode .desktop-sidebar-foot button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.desktop-utilities { display: flex; gap: 16px; }
+#userGuideButton {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  margin-top: 10px;
+  padding: 11px;
+  border: 0;
+  border-radius: var(--desktop-control-radius);
+  color: var(--desktop-accent-strong);
+  background: var(--desktop-accent-soft);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#userGuideButton svg { width: 19px; height: 19px; }
+#userGuideButton svg:last-child { width: 15px; margin-left: auto; }
+#userGuideButton:hover { background: #ded8ff; }
 
 .desktop-mode .topbar {
   position: sticky;
@@ -596,6 +619,11 @@ body.desktop-mode {
 #diagnosticsDialog [role="status"],
 #releaseNotesDialog [role="status"] { color: #8d3038; line-height: 1.5; }
 
+@media (max-height: 750px) {
+  .desktop-mode .desktop-sidebar { padding-block: 12px; }
+  .desktop-mode .desktop-brand { margin-bottom: 12px; }
+  .desktop-mode .desktop-sidebar .user-primary-nav-item { min-height: 36px; padding-block: 6px; }
+}
 @media (max-width: 1120px) {
   :root { --desktop-sidebar: 194px; }
   .desktop-mode .desktop-sidebar [data-user-route="role-build-ultra"] { gap:10px; padding-right:6px; }
@@ -624,6 +652,8 @@ body.desktop-mode {
   .desktop-mode .desktop-brand > div,
   .desktop-mode .desktop-nav-label,
   .desktop-mode .desktop-sidebar-foot { display: none; }
+  #userGuideButton { margin-top: auto; justify-content: center; width: 48px; height: 48px; }
+  #userGuideButton span, #userGuideButton svg:last-child { display: none; }
   .desktop-mode .desktop-sidebar #userPrimaryNav { align-items: center; width: 100%; }
   .desktop-mode .desktop-sidebar .user-primary-nav-item {
     justify-content: center;

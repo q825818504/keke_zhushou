@@ -9,7 +9,7 @@ async function diagnosticsRequest(action,body={}) {
 for (const name of ['error','unhandledrejection']) window.addEventListener(name,event=>{
   diagnosticsRequest('client-error',{message:String(event.message || event.reason)}).catch(()=>{});
 });
-window.addEventListener('DOMContentLoaded', () => {
+function decorateDesktopNavigation(doc) {
   const icons={
     team:'<circle cx="8" cy="7" r="3"/><path d="M2 20v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6m1 4a5 5 0 0 1 5 5"/>',
     characters:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
@@ -22,21 +22,26 @@ window.addEventListener('DOMContentLoaded', () => {
     vision:'<path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M5 12h14"/>'
   };
   icons['role-build-plus'] = icons['role-build-ultra'] = icons['role-build'];
-  document.querySelectorAll('.desktop-sidebar [data-user-route]').forEach(button=>{
+  doc.querySelectorAll('.desktop-sidebar [data-user-route]').forEach(button=>{
     const label=Array.from(button.childNodes, node=>node.textContent.trim()).filter(Boolean).join(' ');
     button.setAttribute('aria-label',label);button.title=label;
-    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
     svg.innerHTML=icons[button.dataset.userRoute] || icons.inventory;button.prepend(svg);
   });
+}
+window.addEventListener('DOMContentLoaded', () => {
+  decorateDesktopNavigation(document);
   async function releaseRequest(action){
     const {token}=await (await fetch('/inventory/status',{cache:'no-store'})).json();
     const response=await fetch('/release/'+action,{method:'POST',headers:{'X-Keke-Inventory':token,'Content-Type':'application/json'},body:'{}'});
-    if(!response.ok)throw Error('更新记录操作未完成，请重试。');
+    if(!response.ok)throw Error((await response.json().catch(()=>null))?.error || '保存记录失败，请重试。');
   }
+  const guide=window.KekeUserGuide.create(()=>releaseRequest('guide-complete'), decorateDesktopNavigation);
   async function showRelease(force=false){
     const response=await fetch('/release/status',{cache:'no-store'});if(!response.ok)return;
     const data=await response.json();if(!force && !data.show)return;
+    if(!force)await guide.whenClosed();
     let dialog=document.querySelector('#releaseNotesDialog');
     if(!dialog){
       dialog=document.createElement('dialog');dialog.id='releaseNotesDialog';
@@ -133,7 +138,7 @@ window.addEventListener('DOMContentLoaded', () => {
   try {
     const view = JSON.parse(sessionStorage.getItem('keke-desktop-view') || 'null');
     sessionStorage.removeItem('keke-desktop-view');
-    if (view) {
+    if (view && !document.documentElement.dataset.guideRequired) {
       if (characterData[view.character]) applyCharacter(view.character);
       userActiveTab = view.tab || 'overview';
       showUserRoute(view.route || 'team');
@@ -144,6 +149,7 @@ window.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('focus', check);
 });
 document.addEventListener('keydown', event => {
+  if (document.documentElement.dataset.guideRequired || document.querySelector('#userGuideDialog[open]')) return;
   if (!event.ctrlKey || !/^[1-9]$/.test(event.key) || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
   event.preventDefault();
   showUserRoute(['team','characters','arc-drives','cassettes','drive-blocks','role-build','role-build-plus','inventory','vision'][Number(event.key)-1]);

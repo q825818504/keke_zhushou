@@ -2946,12 +2946,17 @@ function renderUserDriverBlockRoute() {
   target.innerHTML = '<div class="user-route-intro"><div><span class="user-section-kicker">图鉴</span><h1 id="userDriverBlockTitle">驱动块</h1><p>浏览型号、形状、品质成长和随机副属性。</p></div><div class="user-route-status"><i></i><span>' + items.length + ' / ' + (driverBlockCatalog.items || []).length + ' 种形状</span></div></div><div class="user-library-toolbar"><label class="user-search"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4 4" stroke="currentColor" stroke-linecap="round"/></svg><input id="userDriverBlockSearch" type="search" value="' + escapeHtml(userDriverBlockSearchQuery) + '" placeholder="搜索型号、形状或副属性" aria-label="搜索驱动块"></label><div class="user-library-filters" role="group" aria-label="驱动块型号筛选">' + modelButtons + '</div></div><div class="user-library-layout"><div class="user-library-grid" aria-label="用户端驱动块列表">' + (cards || '<div class="user-empty">没有找到符合条件的驱动块。</div>') + '</div>' + detail + '</div>';
 }
 
-function renderUserRouteView(route = userActiveRoute) {
+function activateUserPanel(route) {
   const safeRoute = userRouteLabels[route] ? route : "characters";
   userActiveRoute = safeRoute;
   $$('[data-user-route-panel]').forEach((panel) => { panel.hidden = panel.dataset.userRoutePanel !== safeRoute; });
   $$('[data-user-route]').forEach((button) => { const active = button.dataset.userRoute === safeRoute; button.classList.toggle("is-active", active); if (active) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current"); });
   setText("#activeBreadcrumb", `用户端 · ${userRouteLabels[safeRoute]}`);
+  return safeRoute;
+}
+
+function renderUserRouteView(route = userActiveRoute) {
+  const safeRoute = activateUserPanel(route);
   if (safeRoute === "characters") renderUserExperience(activeKnowledge);
   if (safeRoute === "team") renderUserTeamRoute();
   if (safeRoute === "arc-drives") renderUserArcDriveRoute();
