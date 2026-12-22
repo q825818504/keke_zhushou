@@ -1,14 +1,31 @@
 /* Shared air-curtain recommendation scoring used by maintenance previews and the user build page. */
 window.KekeCassetteScoring = (() => {
-  const PRIORITY_WEIGHTS = Object.freeze({ 0: 0, 1: 0.4, 2: 0.55, 3: 0.7, 4: 0.85, 5: 1 });
+  // These percentages apply to the main stat. Substats use the P1–P5 ranks directly.
+  const PRIORITY_WEIGHTS = Object.freeze({ 0: 0.25, 1: 0.4, 2: 0.55, 3: 0.7, 4: 0.85, 5: 1 });
   const MAIN_POINTS = 60;
   const SUB_POINTS = 40;
   const SUB_SLOT_COUNT = 4;
+  const SUB_BASE_SHARE = 0.25;
+  const SUB_RULE = '副属性得分由基础分和命中奖励组成。金色驱动每条有效副属性得 6.25 分，命中已启用的属性每条最多再得 18.75 分。金色空幕对应为 2.5 分和 7.5 分。只看前四个槽位，重复、缺失或无效的词条不加分。';
+  const BONUS_RULE = 'P1 至 P5 分别按 1 至 5 计算。命中几条，就用命中的优先级之和，除以该装备可用的同等数量最高优先级之和，再乘以这几条的奖励上限。未命中只得基础分。';
   // B/A/S gear values are 0.6/0.8/1.0 of the gold (S) baseline across
   // cartridge main/sub stats and module sub stats. Module shape scales the
   // absolute value, but does not change the ratio between rarities.
   const QUALITY_MULTIPLIERS = Object.freeze({ gold: 1, purple: 0.8, blue: 0.6 });
   const ELEMENT_NAMES = ["光", "暗", "灵", "咒", "魂", "相"];
+  // The guide and Ultra offer the same choices, including flat and percentage variants.
+  const AFFIX_OPTIONS = {
+    main: [
+      "生命值百分比", "攻击力百分比", "防御力百分比", "暴击率", "暴击伤害",
+      "环合强度", "倾陷强度", "治疗加成", "光属性异能伤害增强", "灵属性异能伤害增强",
+      "咒属性异能伤害增强", "暗属性异能伤害增强", "魂属性异能伤害增强", "相属性异能伤害增强",
+      "心灵伤害增强"
+    ],
+    sub: [
+      "生命值百分比", "攻击力百分比", "防御力百分比", "生命值", "攻击力", "防御力",
+      "暴击率", "暴击伤害", "环合强度", "倾陷强度", "通用伤害增强"
+    ]
+  };
 
   function rawName(value) {
     if (typeof value === "string") return value;
@@ -16,7 +33,7 @@ window.KekeCassetteScoring = (() => {
   }
 
   function canonicalAffix(value) {
-    const raw = rawName(value).trim();
+    const raw = String(rawName(value)).trim();
     if (!raw) return "";
     const compact = raw.replace(/[\s\u3000]/g, "");
     const isPercent = typeof value === "object" && (value.is_percent === true || value.percent === true);
@@ -59,7 +76,7 @@ window.KekeCassetteScoring = (() => {
   }
 
   function weightForPriority(priority) {
-    return PRIORITY_WEIGHTS[priorityValue(priority)] || 0;
+    return Object.hasOwn(PRIORITY_WEIGHTS, priority) ? PRIORITY_WEIGHTS[priority] : 0;
   }
 
   function qualityTier(item) {
@@ -81,7 +98,8 @@ window.KekeCassetteScoring = (() => {
     const result = new Map();
     for (const item of Array.isArray(items) ? items : []) {
       const name = canonicalAffix(item);
-      if (name) result.set(name, priorityValue(item.priority));
+      const priority = priorityValue(item?.priority);
+      if (name && priority) result.set(name, priority);
     }
     return result;
   }
@@ -92,12 +110,12 @@ window.KekeCassetteScoring = (() => {
     return [];
   }
 
-  function legalSubAffixes(cassette, catalogCassette) {
+  function legalSubAffixes(cassette, catalogCassette, priorities) {
     const pool = poolItems(catalogCassette?.sub_affix_pool).length
       ? poolItems(catalogCassette.sub_affix_pool)
       : poolItems(cassette?.sub_affix_pool);
-    if (pool.length) return [...new Set(pool.flatMap(expandPoolAffix).filter(Boolean))];
-    return [...recommendationMap(cassette, "sub").keys()];
+    if (pool.length) return new Set(pool.flatMap(expandPoolAffix).filter(Boolean));
+    return new Set([...AFFIX_OPTIONS.sub, ...priorities.keys()]);
   }
 
   function attributePriority(attribute, priorities) {
@@ -105,23 +123,52 @@ window.KekeCassetteScoring = (() => {
     return { name, priority: priorities.get(name) || 0 };
   }
 
+  // Only the bonus for k hits is compared to the best k legal priorities. Adding
+  // a P1 outside the item cannot change that benchmark or any existing base points.
+  function scoreSubStats(stats, priorities, legal, maxPoints, multiplier) {
+    const levels = [...priorities]
+      .filter(([name]) => legal.has(name))
+      .map(([, level]) => level)
+      .sort((a,b) => b-a);
+    if (!levels.length) return null;
+    const seen = new Set();
+    let hitCount = 0, prioritySum = 0;
+    const attributes = (Array.isArray(stats) ? stats : []).slice(0, SUB_SLOT_COUNT).map(stat => {
+      const row = attributePriority(stat, priorities);
+      const valid = !!row.name && legal.has(row.name) && !seen.has(row.name);
+      if (valid) {
+        seen.add(row.name);
+        if (row.priority > 0) {
+          hitCount++;
+          prioritySum += row.priority;
+        }
+      }
+      return { ...row, valid };
+    });
+    const bestSum = levels.slice(0, hitCount).reduce((sum, level) => sum + level, 0);
+    const perSlot = maxPoints / SUB_SLOT_COUNT;
+    const base = perSlot * SUB_BASE_SHARE * seen.size;
+    const bonus = hitCount ? perSlot * (1 - SUB_BASE_SHARE) * hitCount * prioritySum / bestSum : 0;
+    return {
+      attributes, rawPoints: base + bonus,
+      breakdown: { validCount: seen.size, hitCount, prioritySum, bestSum,
+        basePoints: base * multiplier, bonusPoints: bonus * multiplier }
+    };
+  }
+
   function scoreItem(item, cassette, catalogCassette) {
     const mainPriorities = recommendationMap(cassette, "main");
     const subPriorities = recommendationMap(cassette, "sub");
     const mainAttribute = (item?.main_stats || item?.main_attributes || [])[0] || null;
     const main = attributePriority(mainAttribute, mainPriorities);
-    const mainWeight = weightForPriority(main.priority);
-    const subAttributes = (item?.sub_stats || item?.sub_attributes || [])
-      .map(attribute => attributePriority(attribute, subPriorities));
-    const subWeight = subAttributes.reduce((sum, attribute) => sum + weightForPriority(attribute.priority), 0);
-    const idealSubWeight = legalSubAffixes(cassette, catalogCassette)
-      .map(name => subPriorities.get(name) || 0)
-      .sort((a, b) => b - a)
-      .slice(0, SUB_SLOT_COUNT)
-      .reduce((sum, priority) => sum + weightForPriority(priority), 0);
+    const knownMain = main.priority > 0 || AFFIX_OPTIONS.main.includes(main.name)
+      || poolItems(catalogCassette?.main_affix_pool || cassette?.main_affix_pool).some(entry => expandPoolAffix(entry).includes(main.name));
+    const mainWeight = mainPriorities.size && knownMain ? weightForPriority(main.priority) : 0;
     const tier = qualityTier(item), multiplier = QUALITY_MULTIPLIERS[tier];
+    const subs = scoreSubStats(item?.sub_stats || item?.sub_attributes || [], subPriorities,
+      legalSubAffixes(cassette, catalogCassette, subPriorities), SUB_POINTS, multiplier);
     const baseMainPoints = MAIN_POINTS * mainWeight;
-    const baseSubPoints = idealSubWeight > 0 ? Math.min(SUB_POINTS, SUB_POINTS * subWeight / idealSubWeight) : 0;
+    const baseSubPoints = subs?.rawPoints ?? 0;
     const mainPoints = baseMainPoints * multiplier;
     const subPoints = baseSubPoints * multiplier;
     return {
@@ -133,9 +180,8 @@ window.KekeCassetteScoring = (() => {
       mainWeight,
       mainPoints,
       mainEligible: main.priority > 0,
-      subAttributes,
-      subWeight,
-      idealSubWeight,
+      subAttributes: subs?.attributes || [],
+      subBreakdown: subs?.breakdown ?? null,
       baseMainPoints,
       baseSubPoints,
       subPoints,
@@ -151,20 +197,14 @@ window.KekeCassetteScoring = (() => {
   function scoreDrive(item, cassette, catalogDrive) {
     const priorities = recommendationMap(cassette, "sub");
     const pool = Object.values(catalogDrive?.qualities || {}).find(row => row.random_stats?.length)?.random_stats;
-    if (!priorities.size || !pool?.length || !(item?.sub_stats || item?.sub_attributes)?.length) return null;
-    const legal = new Set(pool.map(canonicalAffix));
-    const seen = new Set();
-    const attributes = (item.sub_stats || item.sub_attributes).slice(0, SUB_SLOT_COUNT).map(attribute => {
-      const row = attributePriority(attribute, priorities);
-      const weight = legal.has(row.name) && !seen.has(row.name) ? weightForPriority(row.priority) : 0;
-      seen.add(row.name);
-      return { ...row, weight };
-    });
-    const ideal = [...legal].map(name => weightForPriority(priorities.get(name))).sort((a,b) => b-a).slice(0,SUB_SLOT_COUNT).reduce((a,b) => a+b,0);
-    if (ideal <= 0) return null;
+    const stats = item?.sub_stats || item?.sub_attributes;
+    if (!priorities.size || !pool?.length || !Array.isArray(stats) || !stats.length) return null;
     const tier = qualityTier(item), multiplier = QUALITY_MULTIPLIERS[tier];
-    const baseScore = Math.min(100, 100 * attributes.reduce((sum,row) => sum+row.weight,0) / ideal);
-    return { quality: tier, qualityMultiplier: multiplier, baseScore, score: baseScore * multiplier, attributes };
+    const subs = scoreSubStats(stats, priorities, new Set(pool.map(canonicalAffix)), 100, multiplier);
+    if (!subs) return null;
+    const baseScore = subs.rawPoints;
+    return { quality: tier, qualityMultiplier: multiplier, baseScore, score: baseScore * multiplier,
+      attributes: subs.attributes, subBreakdown: subs.breakdown };
   }
 
   function grade(value) {
@@ -200,10 +240,13 @@ window.KekeCassetteScoring = (() => {
   }
 
   return {
+    AFFIX_OPTIONS,
     PRIORITY_WEIGHTS,
     MAIN_POINTS,
     SUB_POINTS,
     SUB_SLOT_COUNT,
+    SUB_RULE,
+    BONUS_RULE,
     QUALITY_MULTIPLIERS,
     canonicalAffix,
     weightForPriority,

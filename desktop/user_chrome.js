@@ -17,13 +17,13 @@ window.addEventListener('DOMContentLoaded', () => {
     cassettes:'<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8" cy="11" r="2"/><circle cx="16" cy="11" r="2"/><path d="m6 19 2-4h8l2 4"/>',
     'drive-blocks':'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>',
     'role-build':'<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>',
-    'role-build-plus':'<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>',
     inventory:'<path d="m3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4M12 11v10"/>',
     'inventory-management':'<path d="M4 5h16M4 12h16M4 19h16"/><circle cx="2.5" cy="5" r=".5"/><circle cx="2.5" cy="12" r=".5"/><circle cx="2.5" cy="19" r=".5"/>',
     vision:'<path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M5 12h14"/>'
   };
+  icons['role-build-plus'] = icons['role-build-ultra'] = icons['role-build'];
   document.querySelectorAll('.desktop-sidebar [data-user-route]').forEach(button=>{
-    const label=button.dataset.userRoute==='role-build-plus'?'角色配装 PLUS':button.textContent.trim();
+    const label=Array.from(button.childNodes, node=>node.textContent.trim()).filter(Boolean).join(' ');
     button.setAttribute('aria-label',label);button.title=label;
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');

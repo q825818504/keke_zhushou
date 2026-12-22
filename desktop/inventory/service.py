@@ -11,6 +11,7 @@ import diagnostics
 from .adapters import create_adapter, SessionChanged
 from .contract import SCHEMA_VERSION, DOMAIN_NAMES, migrate_document, validate_domain
 from .accounts import AccountProfiles, validate_uid
+from .ultra_priorities import UltraPriorities
 
 class Cancelled(RuntimeError):
     pass
@@ -30,7 +31,7 @@ def sync_result(domains):
 
 
 class InventoryService:
-    def __init__(self, directory, adapter_factory=create_adapter, components=None, vision=None, uid_reader=None):
+    def __init__(self, directory, adapter_factory=create_adapter, components=None, vision=None, uid_reader=None, software_root=None):
         self.directory = Path(directory)
         self.adapter_factory = adapter_factory
         self.components = components
@@ -47,6 +48,7 @@ class InventoryService:
         self.equipment = EquipmentService(self)
         from .management import BackpackManagement
         self.management = BackpackManagement(self)
+        self.ultra = UltraPriorities(self, software_root or self.directory)
         from .state_actions import EquipmentStateActions
         self.state_actions = EquipmentStateActions(self)
         from .ui_assembly import UIAssemblyService
@@ -150,6 +152,8 @@ class InventoryService:
             for file in files:
                 if file.is_symlink() or not file.resolve().is_relative_to(root):
                     raise ValueError('账号文件路径无效，已停止删除')
+            # This file is stored alongside the launcher and has its own path boundary.
+            files.append(self.ultra.path_for(uid))
             vision_root = self.vision._base(account, '0'*24).parent if self.vision else None
             if vision_root is not None:
                 boundary = self.vision.directory.resolve()

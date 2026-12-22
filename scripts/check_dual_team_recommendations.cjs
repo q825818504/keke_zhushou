@@ -90,16 +90,67 @@ function valid(result,locks=[],pool=null){
  vm.runInContext(`userTeamOwnedNames=new Set(${JSON.stringify(Array.from(names))})`,s);
  const present=s.userTeamRecommendPairs(['残虹','安魂曲']);valid(present,['残虹','安魂曲']);assert(present.pairs.length);
  assert(present.pairs.every(p=>!p.first.memberNames.some(n=>p.second.memberNames.includes(n))),'双队成员必须互斥');checks++;
- for(const locks of [[],['残虹'],['残虹','安魂曲'],['安魂曲','残虹']]) {
-  const r=s.userTeamRecommendPairs(locks);valid(r,locks,Array.from(names));assert.deepEqual(JSON.parse(JSON.stringify(r)),JSON.parse(JSON.stringify(s.userTeamRecommendPairs(locks))));
-  const records=s.window.teamGuideStore.all(),cores=Array.from(new Set(records.filter(t=>t.editorial?.active!==false).map(t=>vm.runInContext('userTeamNameById['+JSON.stringify(t.source_core_character_id)+']',s)))).filter(Boolean);
-  const first=locks[0]?[locks[0]]:cores,second=locks[1]?[locks[1]]:cores.filter(n=>n!==locks[0]);const seen=new Set();
-  for(const a of first)for(const b of second){if(a===b||(!locks.length&&cores.indexOf(a)>cores.indexOf(b)))continue;
-   for(const x of s.userTeamCollectPlans(a,new Set(),records))for(const y of s.userTeamCollectPlans(b,new Set(),records))
-    if(!x.memberNames.some(n=>y.memberNames.includes(n)))seen.add(JSON.stringify([a,Array.from(x.memberNames).sort().join('|'),b,Array.from(y.memberNames).sort().join('|')]));
-  }
-  assert.equal(r.total,seen.size,'joint solver must cover every feasible maintained pair before truncation');
+ // Independent oracle: enumerate the full enabled catalog with no preselection
+ // or top-k cutoff. Check both the number of physical partitions and the optimum.
+ const auto = new Set('真红 小吱 娜娜莉 薄荷 卡厄斯 明音凛 残虹 白藏 安魂曲 黑羽 海月 Exe 妮夏'.split(' '));
+ const roster=vm.runInContext('userTeamNameById',s);
+ const model=s.userTeamMechanics();
+ const key=t=>Array.from(t.member_character_ids).sort().join('/');
+ const entry=t=>({lead:roster[t.source_core_character_id],ids:t.member_character_ids,key:key(t),score:model.analyze(t)});
+ const records=original.all().filter(t=>t.editorial.active).map(entry);
+ const ok=(rec,pin)=>{
+   if(pin)return pin===rec.lead;
+   if(!auto.has(rec.lead))return false;
+   if(rec.lead==='薄荷'&&rec.ids.some(id=>['nanali','canhong','baizang'].includes(id)))return false;
+   if(rec.lead==='海月'&&rec.ids.some(id=>['anhunqu','nixia'].includes(id)))return false;
+   return true;
+ };
+ const partition=(x,y)=>[x,y].sort().join('|');
+ const metrics=(x,y)=>[Math.min(x.priority,y.priority),x.priority+y.priority,Math.min(x.quality,y.quality),x.quality+y.quality];
+ const ahead=(a,b)=>a.some((v,i)=>v>b[i]&&a.slice(0,i).every((w,j)=>w===b[j]));
+ for(const [excluded,locks] of [
+   [[],[]],[[],['残虹']],[[],['残虹','安魂曲']],[[],['安魂曲','残虹']],[[],['达芙蒂尔']],[[],['伊洛伊']],[[],['曳尔沐','零']],
+   [['卡厄斯','哈索尔','Exe'],[]],[['卡厄斯','哈索尔','Exe'],['残虹']],
+   [['黑羽','真红','残虹'],[]],[['伊洛伊','早雾'],['Exe']],[['明音凛','黑羽'],['真红','妮夏']]
+ ]){
+   const owned=Array.from(names).filter(n=>!excluded.includes(n));
+   vm.runInContext('userTeamOwnedNames=new Set('+JSON.stringify(owned)+')',s);
+   const r=s.userTeamRecommendPairs(locks);
+   valid(r,locks,owned);
+   assert.deepEqual(JSON.parse(JSON.stringify(r)),JSON.parse(JSON.stringify(s.userTeamRecommendPairs(locks))));
+   const allowed=records.filter(t=>t.ids.every(id=>owned.includes(roster[id])));
+   const seen=new Set();
+   let best=null;
+   for(const x of allowed.filter(t=>ok(t,locks[0])))for(const y of allowed.filter(t=>ok(t,locks[1]))){
+     if(x.ids.some(id=>y.ids.includes(id)))continue;
+     seen.add(partition(x.key,y.key));
+     const score=metrics(x.score,y.score);
+     if(!best||ahead(score,best))best=score;
+   }
+   assert.equal(r.total,seen.size,'count distinct disjoint 4+4 partitions, including every valid combination');
+   assert.equal(r.pairs.length,Math.min(3,seen.size));
+   const unique=new Set();
+   for(const {first:x,second:y} of r.pairs){
+     const k=partition(key(x.sourceRecord),key(y.sourceRecord));
+     assert(seen.has(k) && !unique.has(k),'no mirror pairs or relabeled duplicate squads');
+     unique.add(k);
+     if(!locks[0])assert.equal(x.mechanics.leadMode,'auto');
+     if(!locks[1])assert.equal(y.mechanics.leadMode,'auto');
+   }
+   if(best)assert.deepEqual(metrics(r.pairs[0].first.mechanics,r.pairs[0].second.mechanics),best);
+   checks++;
  }
+}
+// Same four people and alternate leads count once. Explicit locks still select
+// the requested rotation even when its roster also has another lead.
+{
+ const f=fixture();
+ f.add('preferred','A','AEBC',1);f.add('other-lead','E','EBCA',5);f.add('other','I','IJKL');
+ const r=f.pairs();valid(r);assert.equal(r.total,1);assert.equal(r.pairs.length,1);
+ assert.equal(f.pairs(['I']).total,1);
+ assert.equal(f.pairs(['E','I']).pairs[0].first.id,'other-lead');
+ assert.equal(f.pairs(['I','E']).pairs[0].second.id,'other-lead');
+ assert.equal(f.s.userTeamRecommendPlans().length,2);
  checks++;
 }
 console.log(`Joint team checks passed: ${checks} scenarios, full enumeration oracle, locked cores, fourth candidate, conflict diagnostics, balance, rarity independence, investment, and actual 残虹＋安魂曲 roster.`);

@@ -131,14 +131,14 @@ window.KekeInventory = (() => {
           if (action === 'delete-account') {
             const profile = profiles.find(row => row.account === selected);
             if (!profile?.uid) throw Error('当前账号 UID 不存在，请刷新后重试。');
-            if (!window.confirm(`删除 UID ${profile.uid}${profile.note ? '（' + profile.note + '）' : ''}？\n\n将永久删除此账号的原生快照、OCR 批次及全部截图、保存的配装方案。其他账号不受影响，此操作无法撤销。`)) {
+            if (!window.confirm(`删除 UID ${profile.uid}${profile.note ? '（' + profile.note + '）' : ''}？\n\n将永久删除此账号的原生快照、OCR 批次及全部截图、保存的配装方案和 Ultra 优先级。其他账号不受影响，此操作无法撤销。`)) {
               accountButton.disabled = false;return;
             }
             const result = await request('/inventory/account/delete',{account:selected,uid:profile.uid});
             status.account_profiles=result.account_profiles;status.config=result.config;
             viewedAccount=result.config.native_account || result.account_profiles[0]?.account || '';
             selectedSource='auto';deletePending=null;noteDraft=null;uidDraft=null;ocrBatch=null;snapshot={domains:{}};page=0;
-            window.dispatchEvent(new CustomEvent('keke-account-deleted',{detail:{account:selected}}));
+            window.dispatchEvent(new CustomEvent('keke-account-deleted',{detail:{account:selected,uid:profile.uid}}));
             if(viewedAccount)await refresh(viewedAccount);
             message='已删除 UID '+profile.uid+' 及其本机数据';paint();
           } else if (action === 'save-note') {

@@ -180,3 +180,12 @@ Windows x64 用户端 1.15，修订 0，公共配置 r30。详见 [1.15 用户�
 - 配额清理：删除不再被线上清单引用的 v1.13 5 个旧程序附件，共 235,679,714 字节；清理前逐项匿名下载核对并归档至 `dist/windows/releases/archived-v1.13/`。保留 v1.9 旧通道、v1.11 配置、v1.12 运行库与资源、v1.14 当前版本及 v1.15 新附件；发布后 Gitee 附件总量 813,158,343 字节。
 - 验证：`check_compat_16.py` 通过（207 个组件文件）；`check_uid_record` 5、`check_account_profiles` 8、`check_account_sources` 12、`check_inventory_sync` 23、`check_build_plans` 13、`check_native_equipment` 26、`check_native_assembly` 21、`check_saved_data_delete` 4、`check_vision` 21、`check_update` 29、`check_update_network` 27、`check_release_history` 3、`check_signing_boundary` 7、`check_cloud_notes` 4、`check_game_directory` 12 项通过；冻结包 `--native-self-test`（207 文件、Core 0.4.8、协议 1）、`--vision-self-test`（3 模型、12 模板）与 `--smoke-report` 全部通过。实机《异环》1.6 由用户确认五类数据与自动 UID 正常，`keke_uid.txt` 与本机账号资料和原生快照 UID 一致。
 - 未改动本机正在运行的正式客户端、安装目录或玩家数据；完整五类原生采集仍需数分钟，属于既有性能限制。
+
+## v1.16 正式发行（2026-12-22）
+
+Windows x64 用户端 1.16（程序修订 0）与公共配置 r31 同步发布。「自动配队 2.0」新增三队推荐，阵容库启用 817 条阵容。「角色配装 Ultra」支持按账号和角色手动保存主、副属性优先级。标准版、PLUS 和 Ultra 共用副属性基础分和命中奖励。
+
+- [下载 1.16 安装器](https://gitee.com/Alime17/koko-assistant-update/releases/download/v1.16/KokoAssistantSetup-v1.16-65c74708475c.exe)，SHA-256 为 `65c74708475c9f75011d77abcc49977d0513a93e0958d2e57cbb5b26be86abf3`。
+- Gitee 新增 7 个附件，10 个下载项全部通过匿名下载和哈希校验。1.9 旧通道保持不变。1.14 安装器已校验归档并下架，旧链接失效。
+- 已验证正式包启动、原生组件与 OCR。隔离环境从 1.15 / r30 在线升级至 1.16 / r31，保留测试账号和 Ultra 配置，并复用图片缓存。未连接实际游戏测试。
+- [用户更新说明](releases/user/v1.16.md)和[完整产物校验值、归档及测试记录](releases/v1.16.md)。

@@ -219,7 +219,10 @@ let userCarouselDragOffset = 0;
 let userCarouselSuppressClick = false;
 let userActiveRoute = "characters";
 
-let userTeamTeamCount = userTeamSavedState.teamCount === 2 ? 2 : 1;
+function userTeamNormalizeCount(value) {
+  return value === 2 || value === 3 ? value : 1;
+}
+let userTeamTeamCount = userTeamNormalizeCount(userTeamSavedState.teamCount);
 let userArcDriveSearchQuery = "";
 let userSkyCurtainSearchQuery = "";
 let userDriverBlockSearchQuery = "";
@@ -234,11 +237,11 @@ let userArcDriveRank = 1;
 let userSkyCurtainQuality = "gold";
 let userTeamOwnedNames = new Set((Array.isArray(userTeamSavedState.ownedCharacterIds) ? userTeamSavedState.ownedCharacterIds : []).map((id) => userTeamNameById[id]).filter(Boolean));
 let userTeamInvestmentByCharacterId = userTeamSavedState.investmentsByCharacterId && typeof userTeamSavedState.investmentsByCharacterId === "object" ? userTeamSavedState.investmentsByCharacterId : {};
-let userTeamPinnedCoreNames = [...new Set((Array.isArray(userTeamSavedState.pinnedMainCIds) ? userTeamSavedState.pinnedMainCIds : []).map((id) => userTeamNameById[id]).filter(Boolean))].slice(0, 2);
+let userTeamPinnedCoreNames = [...new Set((Array.isArray(userTeamSavedState.pinnedMainCIds) ? userTeamSavedState.pinnedMainCIds : []).map((id) => userTeamNameById[id]).filter(Boolean))].slice(0, 3);
 let userTeamExpandedInvestmentNames = new Set(userTeamPinnedCoreNames);
-let userTeamSelectedCandidateIndexes = [0, 0];
+let userTeamSelectedCandidateIndex = 0;
 let userTeamGenerated = false;
-const userRouteLabels = { characters: "角色", team: "自动配队", "arc-drives": "弧盘", cassettes: "空幕", "drive-blocks": "驱动块", "role-build": "角色配装", "role-build-plus": "角色配装 PLUS", inventory: "背包数据", "inventory-management": "背包管理", vision: "读取数据" };
+const userRouteLabels = { characters: "角色", team: "自动配队", "arc-drives": "弧盘", cassettes: "空幕", "drive-blocks": "驱动块", "role-build": "角色配装", "role-build-plus": "角色配装 PLUS", "role-build-ultra": "角色配装 Ultra", inventory: "背包数据", "inventory-management": "背包管理", vision: "读取数据" };
 const userTeamElementRing = ["光", "灵", "咒", "暗", "魂", "相"];
 
 function feedbackTone(message) {
@@ -743,19 +746,6 @@ function recommendedAffixes(cassette, kind) {
   return cassette?.["recommended_" + kind + "_affixes"] || [];
 }
 
-const CASSETTE_RECOMMENDATION_AFFIX_OPTIONS = {
-  main: [
-    "生命值百分比", "攻击力百分比", "防御力百分比", "暴击率", "暴击伤害",
-    "环合强度", "倾陷强度", "治疗加成", "光属性异能伤害增强", "灵属性异能伤害增强",
-    "咒属性异能伤害增强", "暗属性异能伤害增强", "魂属性异能伤害增强", "相属性异能伤害增强",
-    "心灵伤害增强"
-  ],
-  sub: [
-    "生命值百分比", "攻击力百分比", "防御力百分比", "生命值", "攻击力", "防御力",
-    "暴击率", "暴击伤害", "环合强度", "倾陷强度", "通用伤害增强"
-  ]
-};
-
 function rankAffixes(items) {
   const groups = [];
   [...items].sort((a, b) => normalizeAffixPriority(b.priority) - normalizeAffixPriority(a.priority)).forEach((item) => {
@@ -827,13 +817,19 @@ function renderCassetteRecommendationEditor(knowledge) {
   const cassette = knowledge.recommended?.cassette;
   if (!target) return;
   const scoring = window.KekeCassetteScoring;
-  const weights = scoring ? Object.entries(scoring.PRIORITY_WEIGHTS).filter(([priority]) => Number(priority) > 0) : [];
+  const weights = scoring ? Object.entries(scoring.PRIORITY_WEIGHTS) : [];
   const weightTable = weights.map(([priority, weight]) => `<tr><th>P${priority}</th><td>${Math.round(weight * 100)}%</td></tr>`).join("");
-  const policy = `<aside class="cassette-scoring-policy" aria-label="空幕推荐评分规则"><div class="cassette-scoring-policy-head"><div><span>统一评分规则 · 用户端与管理端共用</span><b>空幕属性适配分：主属性 60% + 副属性 40%</b></div><span class="cassette-policy-badge">V1.5 本地测试</span></div><table class="cassette-weight-table"><thead><tr><th>优先级</th><th>属性权重</th></tr></thead><tbody>${weightTable}</tbody></table><ul><li><b>主属性：</b>60 × 主属性权重 × 品质系数；未选中的属性权重为 0。</li><li><b>副属性：</b>40 × 当前四条副属性权重之和 ÷ 此空幕合法副词条池中权重最高的四种不重复属性之和 × 品质系数。品质后上限仍为 40。</li><li><b>单块驱动：</b>100 × 四条不重复副属性权重和 ÷ 同形驱动合法副词条池中权重最高的四种属性权重和 × 品质系数；固定主属性不参与，沿用本角色卡带副属性推荐。</li><li><b>品质系数：</b>金色 ×1.00、紫色 ×0.80、蓝色 ×0.60。来自同词条装备实际数值比例；空幕主属性、副属性与同形驱动副属性都按此折算。金色沿用原有评分基准。</li><li><b>整体总评：</b>驱动盘面分 = Σ（单块分 × 占格数）÷ 可用格数，空槽为 0；总分 = 空幕分 + 驱动盘面分，上限 200；配装毕业率 = 总分 ÷ 200。空幕毕业率单独表示空幕分 ÷ 100。</li><li><b>毕业配装：</b>按同形状实例分组取高分装备，枚举形状数量并按盘面加权总分优先验证合法摆放；独立线程搜索，达到预算时只报告当前最佳，不宣称已证实最高分。默认同时排除其他角色占用的空幕和驱动，本角色装备保留。</li><li><b>保存与装配：</b>每账号、每原生角色实例保留一套方案；保存稳定装备引用和属性签名，刷新后重新解析。实例消失、属性变化或保护装备被其他角色占用时方案失效；自动装配和拆卸先显示操作清单，执行时逐件校验游戏实时来源与结果。</li><li><b>等级：</b>ACE ≥ 95%、S ≥ 85%、A ≥ 70%、B ≥ 50%，其余 C。单件按自身百分制评分，总评按配装毕业率。缺推荐、缺词条、摆放重叠或越界时不生成总评。用户端只显示当前装备，已移除候选列表。</li><li><b>口径：</b>未选择属性为 0；已选择的 P1 仍为正权重。词条种类衡量推荐适配度，品质按实数值比例折算；强化等级不重复叠加，套装和实战收益不计分。</li></ul><div class="cassette-scoring-example"><b>示例</b><span>若合法副词条池的前四档为 P5、P4、P3、P2（权重和 3.1），则金色“主属性 P5 + 四条 P1”约为 <strong>80.6 分</strong>；金色“主属性 P4 + 副属性 P5/P4/P3/P2”是 <strong>91 分</strong>。紫色、蓝色示例分别再乘 0.80、0.60。</span></div></aside>`;
+  const policy = `<aside class="cassette-scoring-policy" aria-label="空幕推荐评分规则"><div class="cassette-scoring-policy-head"><div><span>统一评分规则 · 用户端与管理端共用</span><b>空幕属性适配分：主属性 60% + 副属性 40%</b></div><span class="cassette-policy-badge">每件 4 条副属性</span></div><table class="cassette-weight-table"><thead><tr><th>优先级</th><th>主属性权重</th></tr></thead><tbody>${weightTable}</tbody></table><ul>
+      <li><b>主属性</b>　60 × 主属性权重 × 品质系数。未启用的有效主属性按 P0 计，保留 25% 基础权重。</li>
+      <li><b>副属性</b>　${scoring.SUB_RULE}</li>
+      <li><b>命中奖励</b>　${scoring.BONUS_RULE}</li>
+      <li><b>单块驱动</b>　按副属性评分，满分 100 分，固定主属性不参与。空幕副属性满分 40 分。</li>
+      <li>若只启用一种 P5 并命中，另外三条均为不同的未启用有效属性，金色空幕副属性得 17.5 分，金色驱动得 43.75 分。</li>
+      <li><b>品质系数：</b>金色 ×1.00、紫色 ×0.80、蓝色 ×0.60。来自同词条装备实际数值比例；空幕主属性、副属性与同形驱动副属性都按此折算。金色沿用原有评分基准。</li><li><b>整体总评：</b>驱动盘面分 = Σ（单块分 × 占格数）÷ 可用格数，空槽为 0；总分 = 空幕分 + 驱动盘面分，上限 200；配装毕业率 = 总分 ÷ 200。空幕毕业率单独表示空幕分 ÷ 100。</li><li><b>毕业配装：</b>按同形状实例分组取高分装备，枚举形状数量并按盘面加权总分优先验证合法摆放；独立线程搜索，达到预算时只报告当前最佳，不宣称已证实最高分。默认同时排除其他角色占用的空幕和驱动，本角色装备保留。</li><li><b>保存与装配：</b>每账号、每原生角色实例保留一套方案；保存稳定装备引用和属性签名，刷新后重新解析。实例消失、属性变化或保护装备被其他角色占用时方案失效；自动装配和拆卸先显示操作清单，执行时逐件校验游戏实时来源与结果。</li><li><b>等级：</b>ACE ≥ 95%、S ≥ 85%、A ≥ 70%、B ≥ 50%，其余 C。单件按自身百分制评分，总评按配装毕业率。缺推荐、缺整组属性、摆放重叠或越界时不生成总评。用户端只显示当前装备，已移除候选列表。</li><li><b>口径：</b>词条种类衡量推荐适配度，品质按实数值比例折算；强化等级不重复叠加，套装和实战收益不计分。</li></ul><div class="cassette-scoring-example"><b>示例</b><span>若已启用的最高四种副属性为 P5、P4、P3、P2，金色空幕主属性 P5 并命中四条 P1 时，得 60 + 10 + 30 × 4 ÷ 14，约为 <strong>78.6 分</strong>。主属性 P4 并命中最优四条时得 <strong>91 分</strong>。紫色、蓝色示例分别再乘 0.80、0.60。</span></div></aside>`;
   if (!cassette) { target.innerHTML = policy + emptyState("没有来源卡带可供配置推荐属性"); return; }
   const buildGroup = (kind, title) => {
     const selected = new Map(recommendedAffixes(cassette, kind).map((item) => [item.name, normalizeAffixPriority(item.priority)]));
-    const options = CASSETTE_RECOMMENDATION_AFFIX_OPTIONS[kind];
+    const options = window.KekeCassetteScoring.AFFIX_OPTIONS[kind];
     const preservedSelections = [...selected.keys()].filter((name) => !options.includes(name));
     const pool = [...options, ...preservedSelections];
     return '<div class="affix-editor-group"><div class="affix-editor-group-head"><div><b>' + title + '</b><small>点选属性，再拖动调节优先级（1–5）</small></div><span>' + selected.size + ' 项已选</span></div><div class="affix-editor-options">' +
@@ -2366,6 +2362,10 @@ function userTeamRoleKind(data) {
 function userTeamRoleLabel(data) {
   if (data?.id === "yiluoyi" || data?.id === "edjia") return "辅助 / 治疗";
   if (data?.id === "heiyu") return "主C / 协攻";
+  if (data?.id === "dafutier") return "副C / 破韧";
+  if (data?.id === "yiermu") return "副C / 增攻";
+  if (data?.id === "lingke") return "副C / 减抗";
+  if (data?.id === "xun") return "副C / 时停";
   if (data?.id === "nixia") return "主C / 接力";
   return { main: "主C", secondary: "副C", support: "辅助", sustain: "生存", flex: "功能" }[userTeamRoleKind(data)] || "功能";
 }
@@ -2421,7 +2421,7 @@ function userTeamCandidateKey(names) {
 }
 
 function userTeamPlanOrder(a, b) {
-  return b.score - a.score || b.investment - a.investment
+  return b.priority - a.priority || b.score - a.score || b.investment - a.investment
     || (a.sourceRecord.source_order || 0) - (b.sourceRecord.source_order || 0)
     || a.maintenanceIndex - b.maintenanceIndex || String(a.id).localeCompare(String(b.id));
 }
@@ -2436,25 +2436,29 @@ function userTeamEligibleMembers(team) {
 }
 
 // Single, locked and joint searches evaluate the same full set before any display cap.
-// Duplicates with different ordering may have distinct notes. Keep the best legal record
-// for each core and unordered group, preserving the chosen guide's actual slot order.
+// For an open slot keep only the strongest legal rotation per unordered group of
+// four. Disjointness depends only on that group. A locked slot filters by lead FIRST
+// so another rotation can never hide the requested one, even on the same roster.
 function userTeamCollectPlans(coreName, blockedNames = new Set(), records = null, engine = null) {
   const available = new Set(userTeamAvailableNames().filter(name => !blockedNames.has(name)));
-  if (!coreName || !available.has(coreName)) return [];
+  if (coreName && !available.has(coreName)) return [];
   const templates = records || teamTemplateRecords();
-  const core = characterData[coreName];
+  const core = coreName ? characterData[coreName] : null;
   const model = engine || userTeamMechanics();
   const best = new Map();
   for (let i = 0; i < templates.length; i++) {
     const team = templates[i];
-    if (team?.source_core_character_id !== core.id) continue;
+    if (core && team?.source_core_character_id !== core.id) continue;
     const names = userTeamEligibleMembers(team);
     if (!names || names.some(name => !available.has(name))) continue;
+    const lead = userTeamNameById[team.source_core_character_id];
+    const kind = userTeamRoleKind(characterData[lead]);
+    if (!coreName && window.KekeTeamMechanics.leadMode(team.source_core_character_id,kind,team.member_character_ids) !== "auto") continue;
     const mechanics = model.analyze(team);
     if (!mechanics.valid) continue;
     const candidate = {
-      coreName, coreKind: userTeamRoleKind(core), memberNames: names,
-      members: names.filter(name => name !== coreName).map(name => characterData[name]),
+      coreName:lead, coreKind:kind, memberNames:names, priority:mechanics.priority,
+      members: names.filter(name => name !== lead).map(name => characterData[name]),
       profile: mechanics.profile, primaryReaction: mechanics.primary, counts: mechanics.counts,
       score: mechanics.quality, investment: mechanics.investment, mechanics,
       missing: 0, candidateKind: "source", sourceRecord: team, id: team.id, maintenanceIndex: i
@@ -2466,118 +2470,199 @@ function userTeamCollectPlans(coreName, blockedNames = new Set(), records = null
 }
 
 function userTeamBuildPlans(coreName, blockedNames = new Set(), limit = 3) {
-  return userTeamCollectPlans(coreName, blockedNames).slice(0, Math.max(0,limit));
+  return coreName ? userTeamCollectPlans(coreName, blockedNames).slice(0, Math.max(0,limit)) : [];
 }
 
 function userTeamRecommendPlans(lockedCoreName = "", blockedNames = new Set(), limit = 3) {
   if (lockedCoreName) return userTeamBuildPlans(lockedCoreName, blockedNames, limit);
-  const records = teamTemplateRecords();
-  const model = userTeamMechanics();
-  const candidates = userTeamAvailableNames()
-    .filter(name => !blockedNames.has(name) && userTeamCanPin(name))
-    .flatMap(name => userTeamCollectPlans(name, blockedNames, records, model))
-    .sort(userTeamPlanOrder);
-  // Within one direct synergy (four points), show another viable lead before
-  // filling the entire unlocked list with minor variations of one composition.
-  const seen = new Set(), leads = new Set(), chosen = [];
-  while (chosen.length < limit) {
-    const best = candidates.find(p => !seen.has(userTeamCandidateKey(p.memberNames)));
-    if (!best) break;
-    const alternate = candidates.find(p => p.score >= best.score - 4 && !leads.has(p.coreName)
-      && !seen.has(userTeamCandidateKey(p.memberNames)));
-    const pick = alternate || best;
-    seen.add(userTeamCandidateKey(pick.memberNames));
+  const candidates = userTeamCollectPlans("", blockedNames);
+  // Diversify only within the same strength class and a narrow quality window.
+  const leads = new Set(), chosen = [];
+  while (chosen.length < limit && candidates.length) {
+    const best = candidates[0];
+    const index = candidates.findIndex(p => p.priority === best.priority
+      && p.score >= best.score - 4 && !leads.has(p.coreName));
+    const [pick] = candidates.splice(Math.max(0,index),1);
     leads.add(pick.coreName);
     chosen.push(pick);
   }
   return chosen;
 }
 
-function userTeamMissingForCores(coreNames, records, engine = userTeamMechanics()) {
+function userTeamMissingForCores(coreNames, records, engine = userTeamMechanics(), locked = false, blocked = new Set()) {
   const owned = new Set(userTeamAvailableNames());
   const cores = new Set(coreNames.map(n => characterData[n]?.id));
   let closest = null;
   for (const team of records) {
     if (!cores.has(team?.source_core_character_id)) continue;
     const names = userTeamEligibleMembers(team);
-    if (!names) continue;
+    if (!names || names.some(name => blocked.has(name))) continue;
     const missing = names.filter(name => !owned.has(name));
     if (!missing.length || closest && missing.length >= closest.length) continue;
-    if (engine.analyze(team).valid) closest = missing;
+    const assessment = engine.analyze(team);
+    if (assessment.valid && (locked || assessment.leadMode === "auto")) closest = missing;
   }
   return closest || [];
 }
 
-function userTeamPairOrder(a, b) {
-  return b.weakest - a.weakest || b.total - a.total || b.investment - a.investment
+function userTeamGroupOrder(a, b) {
+  // Compare the tiers from weakest to strongest, then the rotation quality.
+  return b.minPriority - a.minPriority || b.middlePriority - a.middlePriority || b.sumPriority - a.sumPriority
+    || b.weakest - a.weakest || b.total - a.total || b.investment - a.investment
     || (a.first.sourceRecord.source_order || 0) - (b.first.sourceRecord.source_order || 0)
     || (a.second.sourceRecord.source_order || 0) - (b.second.sourceRecord.source_order || 0)
-    || a.first.maintenanceIndex - b.first.maintenanceIndex || a.second.maintenanceIndex - b.second.maintenanceIndex;
+    || (a.third?.sourceRecord.source_order || 0) - (b.third?.sourceRecord.source_order || 0)
+    || a.first.maintenanceIndex - b.first.maintenanceIndex || a.second.maintenanceIndex - b.second.maintenanceIndex
+    || (a.third?.maintenanceIndex || 0) - (b.third?.maintenanceIndex || 0);
 }
 
-function userTeamRecommendPairs(lockedCoreNames = [], limit = 3) {
+function userTeamRecommendGroups(teamCount, lockedCoreNames, limit, blockedNames) {
+  const locked = lockedCoreNames.length;
+  const available = userTeamAvailableNames().filter(name => !blockedNames.has(name));
+  const info = {teamCount, locked, available:available.length, firstCount:0, secondCount:0, thirdCount:0};
+  const failure = (reason, extra = {}) => ({groups:[], total:0, reason, ...info, ...extra});
+  if (locked > teamCount || new Set(lockedCoreNames).size !== locked || lockedCoreNames.some(name => !name))
+    return failure("locks");
+
   const records = teamTemplateRecords();
-  const owned = new Set(userTeamAvailableNames());
-  const cores = [...new Set(records.filter(t => t && t.editorial?.active !== false)
-    .map(t => userTeamNameById[t.source_core_character_id]).filter(n => n && owned.has(n)))];
-  const firstCores = lockedCoreNames.length ? [lockedCoreNames[0]] : cores;
-  const secondCores = lockedCoreNames.length > 1 ? [lockedCoreNames[1]] : cores.filter(n => n !== lockedCoreNames[0]);
   const engine = userTeamMechanics();
-  const byCore = new Map([...new Set([...firstCores, ...secondCores])]
-    .map(name => [name, userTeamCollectPlans(name, new Set(), records, engine)]));
-  const firstPlans = firstCores.flatMap(name => byCore.get(name));
-  const secondPlans = secondCores.flatMap(name => byCore.get(name));
-  const failure = (reason, extra = {}) => ({ pairs: [], total: 0, reason, firstCount: firstPlans.length, secondCount: secondPlans.length, ...extra });
-  if (lockedCoreNames.length > 2 || new Set(lockedCoreNames).size !== lockedCoreNames.length) return failure("locks");
-  if (!firstPlans.length) return failure("first", { missingNames: userTeamMissingForCores(firstCores, records, engine) });
-  if (!secondPlans.length) return failure("second", { missingNames: userTeamMissingForCores(secondCores, records, engine) });
-  const coreRank = new Map(cores.map((name, i) => [name, i]));
+  const collect = name => userTeamCollectPlans(name, blockedNames, records, engine);
+  // Only the unpinned positions share a pool. Never truncate a pool to the single-team top three.
+  const automatic = locked < teamCount ? collect("").filter(p => !lockedCoreNames.includes(p.coreName)) : [];
+  const pools = Array.from({length:teamCount}, (_, i) => i < locked ? collect(lockedCoreNames[i]) : automatic);
+  const [left, right, last] = pools;
+  info.firstCount = left.length;
+  info.secondCount = right.length;
+  info.thirdCount = last?.length || 0;
+  const empty = pools.findIndex(pool => !pool.length);
+  if (empty >= 0) {
+    const lock = lockedCoreNames[empty];
+    const leads = lock ? [lock] : available.filter(name => !lockedCoreNames.includes(name));
+    return failure(["first","second","third"][empty], {
+      missingNames:userTeamMissingForCores(leads, records, engine, Boolean(lock), blockedNames)
+    });
+  }
+
   const capacity = Math.min(3, Math.max(0, Math.floor(limit) || 0));
-  const pairs = [];
-  // In automatic mode retain one alternative per distinct pairing of leads, as
-  // well as the global best K. Never trade a significantly weaker team for variety.
-  const alternatives = lockedCoreNames.length < 2 && capacity > 1 ? new Map() : null;
-  let closestConflicts = null, total = 0;
-  // Streaming top-k keeps every feasible pair in the count, without allocating and
-  // sorting a full array of over 100k combinations for each click.
-  for (const first of firstPlans) {
-    const members = new Set(first.memberNames);
-    for (const second of secondPlans) {
+  const best = [];
+  const alternatives = locked < teamCount && capacity > 1 ? new Map() : null;
+  const rank = new Map(Object.keys(characterData).map((name,i) => [name,i]));
+  const min = Math.min, max = Math.max;
+  let total = 0;
+  function accept(first, second, third) {
+    total++;
+    if (!capacity) return;
+    const a = first.priority, b = second.priority, c = third?.priority || 0;
+    const minPriority = third ? min(a,b,c) : min(a,b);
+    if (best.length === capacity && minPriority < best[capacity-1].minPriority) return;
+    const sumPriority = a + b + c;
+    const middlePriority = third ? sumPriority - minPriority - max(a,b,c) : 0;
+    const group = {first, second, third, minPriority, middlePriority, sumPriority,
+      weakest:min(first.score, second.score, third?.score ?? Infinity),
+      total:first.score + second.score + (third?.score || 0),
+      investment:first.investment + second.investment + (third?.investment || 0)};
+    if (alternatives) {
+      const x = rank.get(first.coreName), y = rank.get(second.coreName);
+      let key = min(x,y) * rank.size + max(x,y);
+      if (third) {
+        const z = rank.get(third.coreName), lo = min(x,y,z), hi = max(x,y,z);
+        key = (lo * rank.size + (x+y+z-lo-hi)) * rank.size + hi;
+      }
+      const old = alternatives.get(key);
+      if (!old || userTeamGroupOrder(group,old) < 0) alternatives.set(key,group);
+    }
+    let at = best.length;
+    while (at && userTeamGroupOrder(group,best[at-1]) < 0) at--;
+    if (at >= capacity) return;
+    best.splice(at,0,group);
+    if (best.length > capacity) best.pop();
+  }
+
+  // Index compatibility by candidate, not character id. This works beyond 32 characters.
+  const compatible = new Map();
+  function thirdOptions(plan) {
+    if (!compatible.has(plan)) {
+      const names = new Set(plan.memberNames);
+      const flags = new Uint8Array(last.length);
+      for (let k = 0; k < last.length; k++)
+        if (!last[k].memberNames.some(n => names.has(n))) flags[k] = 1;
+      compatible.set(plan,flags);
+    }
+    return compatible.get(plan);
+  }
+  let pairConflict, thirdConflict;
+  for (let i = 0; i < left.length; i++) {
+    const first = left[i], members = new Set(first.memberNames);
+    // Increasing indices remove mirrored permutations only among unpinned positions.
+    for (let j = left === right ? i+1 : 0; j < right.length; j++) {
+      const second = right[j];
       if (first.coreName === second.coreName) continue;
-      if (!lockedCoreNames.length && coreRank.get(first.coreName) > coreRank.get(second.coreName)) continue;
-      let overlaps = 0;
-      for (const name of second.memberNames) if (members.has(name)) overlaps++;
-      if (overlaps) {
-        if (!closestConflicts || overlaps < closestConflicts.length)
-          closestConflicts = second.memberNames.filter(name => members.has(name));
+      if (second.memberNames.some(name => members.has(name))) {
+        if (!total && pairConflict?.length !== 1) {
+          const shared = second.memberNames.filter(name => members.has(name));
+          if (!pairConflict || shared.length < pairConflict.length) pairConflict = shared;
+        }
         continue;
       }
-      total++;
-      const weakest = Math.min(first.score, second.score);
-      if (!capacity || (pairs.length === capacity && weakest < pairs[capacity - 1].weakest - (alternatives ? 2 : 0))) continue;
-      const pair = { first, second, weakest, total: first.score + second.score, investment: first.investment + second.investment };
-      if (alternatives) {
-        const key = coreRank.get(first.coreName) * cores.length + coreRank.get(second.coreName);
-        const old = alternatives.get(key);
-        if (!old || userTeamPairOrder(pair,old) < 0) alternatives.set(key,pair);
+      if (!last) {
+        accept(first,second);
+        continue;
       }
-      let at = pairs.length;
-      while (at && userTeamPairOrder(pair,pairs[at-1]) < 0) at--;
-      if (at >= capacity) continue;
-      pairs.splice(at,0,pair);
-      if (pairs.length > capacity) pairs.pop();
+      const a = thirdOptions(first), b = thirdOptions(second);
+      for (let k = right === last ? j+1 : 0; k < last.length; k++) {
+        if (a[k] && b[k]) accept(first,second,last[k]);
+      }
+      if (!total && thirdConflict?.length !== 1) {
+        const used = new Set([...first.memberNames,...second.memberNames]);
+        for (const third of last) {
+          const shared = third.memberNames.filter(name => used.has(name));
+          if (shared.length && (!thirdConflict || shared.length < thirdConflict.length)) thirdConflict = shared;
+          if (thirdConflict?.length === 1) break;
+        }
+      }
     }
   }
-  if (!total) return failure(closestConflicts ? "conflict" : "second", { conflictNames: closestConflicts || [] });
-  let selected = pairs;
-  if (alternatives && pairs.length) {
-    const leaders = [...alternatives.values()]
-      .filter(p => p.weakest >= pairs[0].weakest - 2 && p.total >= pairs[0].total - 4)
-      .sort(userTeamPairOrder).slice(0,capacity);
-    selected = [...new Set([...leaders,...pairs])].slice(0,capacity).sort(userTeamPairOrder);
+  if (!total) {
+    const conflictNames = thirdConflict || pairConflict;
+    return failure(conflictNames ? "conflict" : "second",{conflictNames:conflictNames || []});
   }
-  for (const pair of selected) pair.id = JSON.stringify([pair.first.id,pair.second.id]);
-  return { pairs:selected, total, reason:null };
+  let groups = best;
+  if (alternatives && best.length) {
+    const top = best[0];
+    const leaders = [...alternatives.values()].filter(p => p.minPriority === top.minPriority
+      && p.middlePriority === top.middlePriority && p.sumPriority === top.sumPriority
+      && p.weakest >= top.weakest - 2 && p.total >= top.total - 4)
+      .sort(userTeamGroupOrder).slice(0,capacity);
+    groups = [...new Set([...leaders,...best])].slice(0,capacity).sort(userTeamGroupOrder);
+  }
+  for (const group of groups) {
+    group.plans = [group.first, group.second, group.third].filter(Boolean);
+    group.id = JSON.stringify(group.plans.map(p => p.id));
+  }
+  return {groups, total, reason:null, ...info};
+}
+
+function userTeamRecommendPairs(lockedCoreNames = [], limit = 3, blockedNames = new Set()) {
+  const result = userTeamRecommendGroups(2, lockedCoreNames, limit, blockedNames);
+  return {...result, pairs:result.groups};
+}
+
+function userTeamRecommendTriples(lockedCoreNames = [], limit = 3, blockedNames = new Set()) {
+  const result = userTeamRecommendGroups(3, lockedCoreNames, limit, blockedNames);
+  return {...result, triples:result.groups};
+}
+
+// Offer an example only after solving with exactly one lock removed. Do not
+// change the player's order, reserves or saved choices while exploring it.
+function userTeamSuggestUnlock(teamCount, pins) {
+  for (let i = pins.length-1; i >= 0; i--) {
+    const remaining = pins.filter((_,j) => j !== i);
+    const locks = remaining.slice(0,teamCount);
+    const reserved = new Set(remaining.slice(teamCount));
+    const example = userTeamRecommendGroups(teamCount,locks,1,reserved).groups[0];
+    if (example) return {name:pins[i], leads:example.plans.map(p => p.coreName)};
+  }
+  return null;
 }
 
 function userTeamMemberCard(entry, label, isCore = false) {
@@ -2597,10 +2682,10 @@ function userTeamRosterCard(name, data) {
   const pinIndex = userTeamPinnedCoreNames.indexOf(name);
   const canPin = pinIndex >= 0 || userTeamCanPin(name);
   const expanded = userTeamExpandedInvestmentNames.has(name) || pinIndex >= 0;
-  const pinLabel = pinIndex === 0 ? "1队主C" : pinIndex === 1 ? "2队主C" : "锁定主C";
+  const pinLabel = pinIndex < 0 ? "锁定主C" : (pinIndex + 1) + (pinIndex < userTeamTeamCount ? "队主C" : "队预留");
   return '<article class="user-team-roster-card' + (selected ? " is-selected" : "") + (pinIndex >= 0 ? " is-core-choice" : "") + '">' +
     '<div class="user-team-roster-row"><button class="user-team-roster-toggle" type="button" data-user-team-roster="' + escapeHtml(name) + '" aria-pressed="' + String(selected) + '"><span class="user-team-roster-avatar">' + (data.icon ? '<img src="' + escapeHtml(data.icon) + '" alt="">' : escapeHtml(name.slice(0, 1))) + '</span><span class="user-team-roster-name"><b>' + escapeHtml(name) + '</b><small>' + escapeHtml(userTeamRoleLabel(data) + " · " + (data.element || "属性待补充")) + '</small></span><i aria-hidden="true">' + (selected ? "✓" : "+") + '</i></button><div class="user-team-roster-tools">' +
-    (canPin ? '<button class="user-team-pin' + (pinIndex >= 0 ? " is-pinned" : "") + '" type="button" data-user-team-pin="' + escapeHtml(name) + '" aria-pressed="' + String(pinIndex >= 0) + '"' + (!selected ? " disabled" : "") + '>' + (pinIndex >= 0 ? pinLabel : "锁定主C") + '</button>' : "") +
+    (canPin ? '<button class="user-team-pin' + (pinIndex >= 0 ? " is-pinned" : "") + '" type="button" data-user-team-pin="' + escapeHtml(name) + '" aria-pressed="' + String(pinIndex >= 0) + '"' + (!selected ? " disabled" : "") + '>' + escapeHtml(pinLabel) + '</button>' : "") +
     (selected && pinIndex < 0 ? '<button class="user-team-investment-toggle" type="button" data-user-team-investment-toggle="' + escapeHtml(name) + '" aria-expanded="' + String(expanded) + '">' + (expanded ? "收起养成" : "养成") + '</button>' : "") +
     '</div></div>' + (selected && expanded ? userTeamInvestmentMarkup(name) : "") + '</article>';
 }
@@ -2643,35 +2728,80 @@ function userTeamResultSection(title, teamIndex, plans, selectedIndex, joint = f
   const notes = guide.editorial?.notes;
   const sourceMarkup = notes ? '<details class="user-team-guide"><summary>维护说明 · ' +
     escapeHtml(guide.source_archetype || "维护阵容") + '</summary><div class="user-team-source-note"><p>' + escapeHtml(notes) + '</p></div></details>' : "";
-  const summary = joint ? '两队同时选定，八名角色互不重复。' : '按下方顺序准备环合，强化效果需解锁相应被动。';
+  const summary = escapeHtml(plan.mechanics.reason) + "。";
   return '<section class="user-team-result"><div class="user-section-heading"><div><span class="user-section-kicker">' +
-    escapeHtml(title) + '</span><h2>' + escapeHtml(plan.coreName) + ' 的方案</h2><p>' + summary +
-    '</p></div><span class="user-result-pill">' + escapeHtml(plan.primaryReaction || "技能协同") + ' · 维护阵容</span></div>' +
+    escapeHtml(title) + (userTeamPinnedCoreNames[teamIndex] === plan.coreName ? ' · 已指定主C' : ' · 自动选择') +
+    '</span><h2>' + escapeHtml(plan.coreName) + ' 的方案</h2><p>' + summary +
+    '</p></div><span class="user-result-pill">' + escapeHtml(plan.primaryReaction || "技能协同") + ' · ' + escapeHtml(plan.mechanics.label) + '</span></div>' +
     (joint ? "" : userTeamCandidatePickerMarkup(plans, safeIndex, teamIndex)) + '<div class="user-team-grid">' +
     memberMarkup + '</div>' + userTeamReasonMarkup(plan) + sourceMarkup + '</section>';
 }
 
-function userTeamPairResultMarkup(result, selectedIndex) {
-  if (!result.pairs.length) {
-    const titles = { first: "没有第一队候选", second: "没有第二队候选", conflict: "所有双队组合都存在角色冲突", locks: "主C锁定条件无效" };
-    const reasons = { first: "第一队没有符合已选角色与核心条件的启用维护阵容。",
-      second: "第二队没有符合已选角色与不同核心条件的启用维护阵容。",
-      conflict: "两边均有维护阵容，但无法同时使用八名不同角色。",
-      locks: "请按顺序锁定至多两位不同主C。" };
-    const detail = result.conflictNames?.length ? "最近一组冲突角色：" + result.conflictNames.join("、") + "。"
-      : result.missingNames?.length ? "最近一套阵容尚未勾选：" + result.missingNames.join("、") + "。" : "";
-    return '<section class="user-team-result user-team-result-empty" role="status"><div class="user-section-heading"><div><h2>双队无解：' + escapeHtml(titles[result.reason]) + '</h2><p>' + escapeHtml(reasons[result.reason] + detail + "请调整角色池或锁定主C；停用阵容不会参与推荐。") + '</p></div><span class="user-result-pill">无可行组合</span></div></section>';
+function userTeamLeadHint(locks) {
+  const stale = locks.find(name => !userTeamCanPin(name));
+  if (stale) return stale + "当前没有可用的带队打法，请先解除该角色的锁定。";
+  if (!locks.length && !userTeamAvailableNames().some(name => userTeamCanPin(name)
+    && window.KekeTeamMechanics.leadMode(characterData[name].id,userTeamRoleKind(characterData[name])) === "auto"))
+    return "当前角色池里没有可自动带队的主C。请补选输出角色，或手动锁定一位有带队打法的角色。";
+  return "";
+}
+
+function userTeamReservationHint() {
+  const names = userTeamPinnedCoreNames.slice(userTeamTeamCount);
+  return names.length ? names.join("、") + "已预留，不参与本次配队。可点击预留角色解除锁定。" : "";
+}
+
+function userTeamGroupResultMarkup(result, selectedIndex) {
+  const {groups, teamCount, locked} = result;
+  const triple = teamCount === 3;
+  const label = triple ? "三队" : "双队";
+  const titles = ["第一队","第二队","第三队"];
+  if (!groups.length) {
+    const failures = {first:"没有第一队候选", second:"没有第二队候选", third:"没有第三队候选",
+      conflict:"所有" + label + "组合都存在角色冲突", locks:"主C锁定条件无效"};
+    const short = teamCount * 4 - result.available;
+    const alternative = result.reason === "conflict" && short <= 0 ? userTeamSuggestUnlock(teamCount,userTeamPinnedCoreNames) : null;
+    const suggestion = alternative ? "如解除" + alternative.name + "的锁定，可由" + alternative.leads.join("、") + "分别带队。" : "";
+    const detail = result.conflictNames?.length ? "有队伍需要共用" + result.conflictNames.join("、") + "。"
+      : result.missingNames?.length ? "最接近的阵容还缺" + result.missingNames.join("、") + "。" : "";
+    const hint = userTeamLeadHint(userTeamPinnedCoreNames.slice(0,teamCount)) || detail ||
+      (result.reason === "locks" ? "请按顺序锁定不同主C。" : "请补充持有角色或调整主C锁定。");
+    const lack = short > 0 ? label + "需要 " + teamCount * 4 + " 名不同角色，当前可用 " + result.available + " 名，还差 " + short + " 名。" : "";
+    return '<section class="user-team-result user-team-result-empty" role="status"><div class="user-section-heading"><div><h2>' +
+      escapeHtml(label + "无解：" + failures[result.reason]) + '</h2><p>' + escapeHtml(lack + hint + suggestion + userTeamReservationHint()) +
+      '</p></div><span class="user-result-pill">无可行组合</span></div></section>';
   }
-  const safeIndex = Math.min(Math.max(0, selectedIndex), result.pairs.length - 1);
-  const selected = result.pairs[safeIndex];
-  const side = (title, plan) => '<b>' + escapeHtml(title + " · " + plan.coreName + (plan.primaryReaction ? " · " + plan.primaryReaction : "")) +
+  const safeIndex = Math.min(Math.max(0, selectedIndex), groups.length - 1);
+  const side = (plan, i) => '<b>' + escapeHtml(titles[i] + " · " + plan.coreName + (plan.primaryReaction ? " · " + plan.primaryReaction : "")) +
     '</b><small>' + escapeHtml(plan.memberNames.filter(n => n !== plan.coreName).join("、")) + '</small>';
-  const picker = '<div class="user-team-candidates" role="group" aria-label="双队组合方案">' + result.pairs.map((pair, index) =>
-    '<button class="user-team-candidate' + (safeIndex === index ? ' is-active' : '') + '" type="button" data-user-team-pair="' + index + '" aria-pressed="' + (safeIndex === index) + '"><span>组合方案 ' + (index + 1) + '</span>' + side("第一队",pair.first) + side("第二队",pair.second) + '</button>'
+  const picker = '<div class="user-team-candidates" role="group" aria-label="' + label + '组合方案">' + groups.map((group, index) =>
+    '<button class="user-team-candidate' + (safeIndex === index ? ' is-active' : '') + '" type="button" data-user-team-' +
+    (triple ? 'triple' : 'pair') + '="' + index + '" aria-pressed="' + (safeIndex === index) + '"><span>组合方案 ' +
+    (index + 1) + '</span>' + group.plans.map(side).join("") + '</button>'
   ).join("") + '</div>';
-  return '<section class="user-team-result"><div class="user-section-heading"><div><h2>双队组合方案</h2><p>先比较两队中较弱的一队，再看整体配合。最多展示三组，选择组合可同时切换两队。</p></div><span class="user-result-pill">' + result.total.toLocaleString("zh-CN") + ' 组可行</span></div>' + picker + '</section>'
-    + userTeamResultSection("第一队", 0, [selected.first], 0, true)
-    + userTeamResultSection("第二队", 1, [selected.second], 0, true);
+  const counts = [result.firstCount,result.secondCount,result.thirdCount].slice(0,teamCount);
+  const poolText = locked ? counts.map((n,i) => titles[i] + "有 " + n + " 套候选").join("，") + "。"
+    : "本次匹配到 " + result.firstCount + " 套不同的四人阵容。";
+  const explanation = poolText + "排除共用角色后，有 " + result.total.toLocaleString("zh-CN") +
+    " 种分队方式。同四人只保留最合适的带队打法，交换队伍顺序只算一次。同一批角色分成不同队伍会分开计数。";
+  return '<section class="user-team-result"><div class="user-section-heading"><div><h2>' + label +
+    '组合方案</h2><p>优先让每队的核心打法都成型。选择方案可同时切换' + (triple ? "三队" : "两队") +
+    '。</p></div><span class="user-result-pill">推荐 ' + groups.length + ' 组</span></div>' +
+    picker + '<details class="user-team-guide user-team-counts"><summary>查看配对统计</summary><div class="user-team-source-note"><p>' +
+    escapeHtml(explanation) + '</p></div></details></section>' +
+    groups[safeIndex].plans.map((plan,i) => userTeamResultSection(titles[i], i, [plan], 0, true)).join("");
+}
+
+function userTeamPinSlots() {
+  return Array.from({length:Math.max(userTeamTeamCount,userTeamPinnedCoreNames.length)}, (_,i) => {
+    const name = userTeamPinnedCoreNames[i];
+    const number = '<i>' + (i+1) + '</i>';
+    if (!name) return '<span class="user-team-pin-slot is-auto">' + number + '自动选择</span>';
+    const reserve = i >= userTeamTeamCount;
+    return '<button type="button" class="user-team-pin-slot' + (reserve ? ' is-reserved' : '') + '" data-user-team-unpin="' +
+      escapeHtml(name) + '" aria-label="' + escapeHtml("解除第" + (i+1) + "队" + name + (reserve ? "预留" : "主C锁定")) +
+      '">' + number + escapeHtml(name) + (reserve ? ' · 预留' : '') + ' <span aria-hidden="true">×</span></button>';
+  }).join("");
 }
 
 function renderUserTeamRoute() {
@@ -2694,33 +2824,38 @@ function renderUserTeamRoute() {
   userTeamOwnedNames = new Set(userTeamAvailableNames());
   // A guide can be deactivated after a player locks a core. Preserve that choice
   // until the player unlocks it; never silently substitute another damage dealer.
-  userTeamPinnedCoreNames = userTeamPinnedCoreNames.filter(name => userTeamOwnedNames.has(name)).slice(0, 2);
+  userTeamPinnedCoreNames = userTeamPinnedCoreNames.filter(name => userTeamOwnedNames.has(name)).slice(0, 3);
   const rosterStatus = userTeamOwnedNames.size + " / " + allNames.length + " 人已纳入角色池";
   const rosterCards = allEntries.map(([name, data]) => userTeamRosterCard(name, data)).join("");
-  const teamCountOptions = [1, 2].map((count) => '<button class="user-route-segment ' + (count === userTeamTeamCount ? "is-active" : "") + ' pressable" type="button" data-user-team-count="' + count + '" aria-pressed="' + String(count === userTeamTeamCount) + '">' + count + '队</button>').join("");
-  const pinnedMarkup = userTeamPinnedCoreNames.length
-    ? userTeamPinnedCoreNames.map((name, index) => '<span class="user-team-pin-slot"><i>' + (index + 1) + '</i>' + escapeHtml(name) + '</span>').join("")
-    : '<span class="user-team-pin-empty">自动选择主C，也可以按顺序锁定两位。</span>';
-  let resultMarkup = '<section class="user-team-result user-team-result-empty"><div class="user-section-heading"><div><span class="user-section-kicker">02 · 候选结果</span><h2>先选你的持有角色</h2><p>选择持有角色后生成，也可以在角色卡上锁定主C。</p></div><span class="user-result-pill">待生成</span></div></section>';
+  const teamCountOptions = [1, 2, 3].map((count) => '<button class="user-route-segment ' + (count === userTeamTeamCount ? "is-active" : "") + ' pressable" type="button" data-user-team-count="' + count + '" aria-pressed="' + String(count === userTeamTeamCount) + '">' + count + '队</button>').join("");
+  const pinnedMarkup = userTeamPinSlots();
+  const needed = userTeamTeamCount * 4;
+  const available = Math.max(0, userTeamOwnedNames.size - Math.max(0, userTeamPinnedCoreNames.length - userTeamTeamCount));
+  const status = available < needed ? "还差 " + (needed - available) + " 名角色" : "可以生成候选";
+  let resultMarkup = '<section class="user-team-result user-team-result-empty"><div class="user-section-heading"><div><span class="user-section-kicker">02 · 候选结果</span><h2>' + status + '</h2><p>' + userTeamTeamCount + ' 队需要 ' + needed + ' 名不同角色，当前可用 ' + available + ' 名。' + escapeHtml(userTeamReservationHint()) + '</p></div><span class="user-result-pill">待生成</span></div></section>';
   if (userTeamGenerated) {
-    if (userTeamTeamCount === 2) {
-      resultMarkup = userTeamPairResultMarkup(userTeamRecommendPairs(userTeamPinnedCoreNames), userTeamSelectedCandidateIndexes[0] || 0);
+    if (userTeamTeamCount > 1) {
+      const locks = userTeamPinnedCoreNames.slice(0,userTeamTeamCount);
+      const reserved = new Set(userTeamPinnedCoreNames.slice(userTeamTeamCount));
+      const result = userTeamTeamCount === 3 ? userTeamRecommendTriples(locks) : userTeamRecommendPairs(locks,3,reserved);
+      resultMarkup = userTeamGroupResultMarkup(result, userTeamSelectedCandidateIndex);
     } else {
       const firstBlocked = new Set(userTeamPinnedCoreNames.slice(1));
       const firstPlans = userTeamRecommendPlans(userTeamPinnedCoreNames[0], firstBlocked, 3);
       if (!firstPlans.length) {
         const selectedCores = userTeamPinnedCoreNames.length ? userTeamPinnedCoreNames.slice(0,1) : userTeamAvailableNames().filter(userTeamCanPin);
-        const missing = userTeamMissingForCores(selectedCores, teamTemplateRecords());
-        const hint = missing.length ? "最近一套还缺 " + missing.join("、") + "。" : "可补充持有角色，或调整锁定主C。";
-        resultMarkup = '<section class="user-team-result user-team-result-empty"><div class="user-section-heading"><div><h2>无法生成第一队</h2><p>当前持有角色没有匹配到完整的维护阵容。' + escapeHtml(hint) + '</p></div><span class="user-result-pill">暂无匹配</span></div></section>';
+        const missing = userTeamMissingForCores(selectedCores,teamTemplateRecords(),userTeamMechanics(),!!userTeamPinnedCoreNames.length,firstBlocked);
+        const hint = userTeamLeadHint(userTeamPinnedCoreNames.slice(0,1)) ||
+          (missing.length ? "最近一套还缺 " + missing.join("、") + "。" : "可补充持有角色，或调整锁定主C。");
+        resultMarkup = '<section class="user-team-result user-team-result-empty"><div class="user-section-heading"><div><h2>无法生成第一队</h2><p>当前持有角色没有匹配到完整的维护阵容。' + escapeHtml(hint + userTeamReservationHint()) + '</p></div><span class="user-result-pill">暂无匹配</span></div></section>';
       } else {
-        resultMarkup = userTeamResultSection("02 · 第一队候选", 0, firstPlans, userTeamSelectedCandidateIndexes[0] || 0);
+        resultMarkup = userTeamResultSection("02 · 第一队候选", 0, firstPlans, userTeamSelectedCandidateIndex);
       }
     }
   }
-  target.innerHTML = '<div class="user-route-intro"><div><span class="user-section-kicker">角色池 · 多方案 · 双队去重</span><h1 id="userTeamTitle">自动配队 2.0</h1><p>选择持有角色，按技能配合、环合触发和输出窗口推荐阵容。双队同时分配队友。</p></div><div class="user-route-status"><i></i><span>' + escapeHtml(rosterStatus) + '</span></div></div>' +
+  target.innerHTML = '<div class="user-route-intro"><div><span class="user-section-kicker">角色池 · 多方案 · 跨队去重</span><h1 id="userTeamTitle">自动配队 2.0</h1><p>按顺序锁定主C，空位由助手优先选择强力阵容。最多同时配三队，每名角色只能上场一次。</p></div><div class="user-route-status"><i></i><span>' + escapeHtml(rosterStatus) + '</span></div></div>' +
     '<section class="user-surface user-team-builder"><div class="user-team-builder-head"><div><span class="user-section-kicker">01 · 角色池</span><h2>先告诉助手你有哪些角色。</h2><p>持有状态、共鸣和专属弧盘只保存在当前浏览器。</p></div><div class="user-team-roster-actions"><button class="user-secondary-action pressable" type="button" data-user-team-roster-action="all">全部纳入</button><button class="user-secondary-action pressable" type="button" data-user-team-roster-action="clear">清空角色池</button></div></div><div class="user-team-roster-grid">' + rosterCards + '</div></section>' +
-    '<section class="user-surface user-team-builder user-team-controls-surface"><div class="user-team-controls"><div class="user-team-core-locks"><span>主C偏好（可选）</span><div class="user-team-pin-slots">' + pinnedMarkup + '</div></div><div class="user-route-control"><span>生成队伍数</span><div class="user-route-segments" role="group" aria-label="生成队伍数">' + teamCountOptions + '</div></div><button class="user-primary-action pressable" type="button" data-user-team-generate>生成候选</button></div><div class="user-team-rule-note"><span class="user-section-kicker">候选依据</span><p>只推荐已启用的完整维护阵容。环合强化需解锁对应被动，不预设觉醒。共鸣节点与专属弧盘仅用于同等配合下的排序，结果不代表实测伤害。</p></div></section>' + resultMarkup;
+    '<section class="user-surface user-team-builder user-team-controls-surface"><div class="user-team-controls"><div class="user-team-core-locks"><span>主C锁定（可选）</span><div class="user-team-pin-slots">' + pinnedMarkup + '</div></div><div class="user-route-control"><span>生成队伍数</span><div class="user-route-segments" role="group" aria-label="生成队伍数">' + teamCountOptions + '</div></div><button class="user-primary-action pressable" type="button" data-user-team-generate>生成候选</button></div><div class="user-team-rule-note"><span class="user-section-kicker">候选依据</span><p>优先考虑主C的技能、环合起手和关键增益。环合强化需解锁对应被动，不预设觉醒。配合相当时参考共鸣和专属弧盘，排序不代表实测伤害。</p></div></section>' + resultMarkup;
   const roster = target.querySelector('.user-team-roster-grid');
   if (roster) roster.scrollTop = scroll.roster;
   const main = $('.main-content');
@@ -2824,6 +2959,7 @@ function renderUserRouteView(route = userActiveRoute) {
   if (safeRoute === "drive-blocks") renderUserDriverBlockRoute();
   if (safeRoute === "role-build") window.KekeRoleBuildStandard?.render();
   if (safeRoute === "role-build-plus") window.KekeRoleBuild?.render();
+  if (safeRoute === "role-build-ultra") window.KekeRoleBuild?.render("ultra");
   if (safeRoute === "vision") window.KekeVision?.render();
   if (safeRoute === "inventory") window.KekeInventory?.render();
   if (safeRoute === "inventory-management") window.KekeInventoryManagement?.render();
@@ -2870,28 +3006,28 @@ function bindUserCatalogRoutes() {
         userTeamPinnedCoreNames = [];
       }
       userTeamGenerated = false;
-      userTeamSelectedCandidateIndexes = [0, 0];
+      userTeamSelectedCandidateIndex = 0;
       userTeamSaveSettings();
       renderUserTeamRoute();
       return;
     }
 
-    const pinButton = event.target.closest("[data-user-team-pin]");
+    const pinButton = event.target.closest("[data-user-team-pin],[data-user-team-unpin]");
     if (pinButton) {
-      const name = pinButton.dataset.userTeamPin;
+      const name = pinButton.dataset.userTeamPin || pinButton.dataset.userTeamUnpin;
       const index = userTeamPinnedCoreNames.indexOf(name);
       if (index >= 0) {
         userTeamPinnedCoreNames.splice(index, 1);
-      } else if (userTeamPinnedCoreNames.length >= 2) {
-        notify("最多锁定两位主C；先取消一位再添加");
+      } else if (userTeamPinnedCoreNames.length >= 3) {
+        notify("最多锁定三位主C，请先取消一位再添加");
         return;
-      } else if (userTeamOwnedNames.has(name)) {
+      } else if (userTeamOwnedNames.has(name) && userTeamCanPin(name)) {
         userTeamPinnedCoreNames.push(name);
         userTeamExpandedInvestmentNames.add(name);
-        if (userTeamPinnedCoreNames.length === 2) userTeamTeamCount = 2;
+        userTeamTeamCount = Math.max(userTeamTeamCount, userTeamPinnedCoreNames.length);
       }
       userTeamGenerated = false;
-      userTeamSelectedCandidateIndexes = [0, 0];
+      userTeamSelectedCandidateIndex = 0;
       userTeamSaveSettings();
       renderUserTeamRoute();
       return;
@@ -2916,41 +3052,43 @@ function bindUserCatalogRoutes() {
         userTeamOwnedNames.add(name);
       }
       userTeamGenerated = false;
-      userTeamSelectedCandidateIndexes = [0, 0];
+      userTeamSelectedCandidateIndex = 0;
       userTeamSaveSettings();
       renderUserTeamRoute();
       return;
     }
 
-    const pairButton = event.target.closest("[data-user-team-pair]");
-    if (pairButton) {
-      const index = Number(pairButton.dataset.userTeamPair);
+    const groupButton = event.target.closest("[data-user-team-pair],[data-user-team-triple]");
+    if (groupButton) {
+      const attr = userTeamTeamCount === 3 ? "data-user-team-triple" : "data-user-team-pair";
+      const index = Number(groupButton.getAttribute(attr));
       if (Number.isInteger(index) && index >= 0 && index < 3) {
-        userTeamSelectedCandidateIndexes = [index, 0];
+        userTeamSelectedCandidateIndex = index;
         renderUserTeamRoute();
-        $('[data-user-team-pair="' + index + '"]')?.focus({ preventScroll: true });
+        $('[' + attr + '="' + index + '"]')?.focus({ preventScroll: true });
       }
       return;
     }
 
     const candidateButton = event.target.closest("[data-user-team-candidate]");
     if (candidateButton) {
-      const [teamIndex, candidateIndex] = candidateButton.dataset.userTeamCandidate.split(":").map(Number);
-      if (Number.isInteger(teamIndex) && Number.isInteger(candidateIndex) && teamIndex >= 0 && teamIndex <= 1) {
-        userTeamSelectedCandidateIndexes[teamIndex] = candidateIndex;
-        if (teamIndex === 0) userTeamSelectedCandidateIndexes[1] = 0;
+      const [teamIndex, index] = candidateButton.dataset.userTeamCandidate.split(":").map(Number);
+      if (teamIndex === 0 && Number.isInteger(index) && index >= 0 && index < 3) {
+        userTeamSelectedCandidateIndex = index;
         renderUserTeamRoute();
-        $('[data-user-team-candidate="' + teamIndex + ':' + candidateIndex + '"]')?.focus({ preventScroll: true });
+        $('[data-user-team-candidate="0:' + index + '"]')?.focus({ preventScroll: true });
       }
       return;
     }
 
     const teamCount = event.target.closest("[data-user-team-count]");
     if (teamCount) {
-      userTeamTeamCount = Number(teamCount.dataset.userTeamCount) === 1 ? 1 : 2;
+      userTeamTeamCount = userTeamNormalizeCount(Number(teamCount.dataset.userTeamCount));
+      userTeamSelectedCandidateIndex = 0;
       userTeamGenerated = false;
       userTeamSaveSettings();
       renderUserTeamRoute();
+      $('[data-user-team-count="' + userTeamTeamCount + '"]')?.focus({ preventScroll:true });
       return;
     }
 
@@ -2960,10 +3098,10 @@ function bindUserCatalogRoutes() {
         return;
       }
       userTeamGenerated = true;
-      userTeamSelectedCandidateIndexes = [0, 0];
+      userTeamSelectedCandidateIndex = 0;
       renderUserTeamRoute();
       const found = $("#userTeamRoute .user-team-member");
-      notify(!found ? "未匹配到完整阵容，请查看缺少的角色或冲突提示" : userTeamTeamCount === 2 ? "已生成互不重复的双队" : "已按技能配合生成候选阵容");
+      notify(!found ? "未匹配到完整阵容，请查看缺少的角色或冲突提示" : userTeamTeamCount === 3 ? "已生成互不重复的三队" : userTeamTeamCount === 2 ? "已生成互不重复的双队" : "已按技能配合生成候选阵容");
     }
   });
   $("#userArcDriveRoute")?.addEventListener("input", (event) => {
@@ -3060,7 +3198,7 @@ function bindUserCatalogRoutes() {
 bindGuideManager();
 window.addEventListener("guide-lineups-changed", () => {
   invalidateTeamTemplateCache();
-  userTeamSelectedCandidateIndexes = [0, 0];
+  userTeamSelectedCandidateIndex = 0;
   if (userActiveRoute === "team") renderUserTeamRoute();
 });
 function showAdminToolbar(showDraft = false) {

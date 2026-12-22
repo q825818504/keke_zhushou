@@ -18,8 +18,9 @@ with TemporaryDirectory(prefix="team-check-", dir=build) as temp:
     from runtime import public_server
 
     prepare_public.OUTPUT = Path(temp) / "public"
+    release = json.loads((root / "desktop/release-state.json").read_text(encoding="utf-8"))
     with redirect_stdout(sys.stderr):
-        prepare_public.prepare_public("1.10")
+        prepare_public.prepare_public(release["last_published"], release.get("app_revision", 0))
     # The desktop shell checks this local endpoint before showing release notes.
     # No player account or inventory access is needed for a team-only regression.
     class EmptyInventory:

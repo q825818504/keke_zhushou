@@ -23,7 +23,12 @@ const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
 const toastLookup = app.indexOf('const toast = $("#toast")');
 assert.ok(toastLookup >= 0, "app.js must initialize its toast element");
 assert.ok(app.indexOf("const $ = (selector, scope = document) => scope.querySelector(selector);") < toastLookup, "$ selector helper must exist before startup uses it");
-assert.match(app, /let userTeamTeamCount = userTeamSavedState\.teamCount === 2 \? 2 : 1;/, "team count must initialize before rendering the team route");
+const countSetup = app.slice(app.indexOf("function userTeamNormalizeCount("),app.indexOf("let userArcDriveSearchQuery"));
+for (const teamCount of [undefined,0,1,2,3,4,"3",null]) {
+  assert.equal(vm.runInNewContext(countSetup+"\nuserTeamTeamCount",{userTeamSavedState:{teamCount}}),
+    [1,2,3].includes(teamCount) ? teamCount : 1);
+}
+assert.match(app, /id="userTeamTitle">自动配队 2\.0<\/h1>/,"the feature name is fixed independently of the application version");
 
 const sandbox = { window: { addEventListener() {} }, URL };
 vm.createContext(sandbox);

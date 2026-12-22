@@ -14,6 +14,7 @@ desktop/vision/resources/models/*.onnx
 .planning/
 .idea/
 artifacts/
+/Ultra/
 experiments/
 _sandbox_temp/
 _tmp_probe/

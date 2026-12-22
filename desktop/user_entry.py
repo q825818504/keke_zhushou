@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 from inventory.service import InventoryService
+from inventory.ultra_priorities import software_root
 from inventory.account_uid_reader import read_uid
 from vision.service import VisionService
 from native.components import ComponentManager
@@ -22,7 +23,7 @@ SMOKE = """(() => {
    (!second || (second.sourceRecord && second.memberNames.length === 4 && !first.memberNames.some(name => second.memberNames.includes(name))));
  checks.templates = teamTemplateKnowledge.teams.length >= 27;
  userTeamOwnedNames = savedOwned;
- for (const route of ['characters','arc-drives','cassettes','drive-blocks','role-build','role-build-plus','inventory','vision']) {
+ for (const route of ['characters','arc-drives','cassettes','drive-blocks','role-build','role-build-plus','role-build-ultra','inventory','vision']) {
    showUserRoute(route);
    const panel = document.querySelector('[data-user-route-panel="' + route + '"]');
    checks[route] = !!panel && !panel.hidden && panel.textContent.trim().length > 20;
@@ -38,6 +39,7 @@ SMOKE = """(() => {
  checks.visionModule = typeof window.KekeVision?.render === 'function';
  checks.inventoryModule = typeof window.KekeInventory?.render === 'function';
  checks.roleBuildModule = typeof window.KekeRoleBuild?.render === 'function';
+ checks.ultraPriorities = !!document.querySelector('#userRoleBuildUltraRoute [data-role-build-tab="priorities"]');
  checks.standardRoleBuildModule = typeof window.KekeRoleBuildStandard?.render === 'function';
  return { checks, errors: window.__desktopErrors, title: document.title,
    characterCount: Object.keys(characterData).length, viewport: [innerWidth,innerHeight] };
@@ -110,7 +112,7 @@ def main():
         return read_uid(pid, directory=components.config.get('game_directory'))
 
     inventory = InventoryService(APP_DATA / "player-inventory", components=components, vision=vision,
-                                uid_reader=read_game_uid)
+                                uid_reader=read_game_uid, software_root=software_root(sys.executable, getattr(sys, 'frozen', False)))
     server = public_server(root, 0 if args.smoke_report else 8767, workspace=local_workspace if configuration is None else None,
                            inventory=inventory, vision=vision,configuration=configuration,startup_warning=startup_warning)
     launch_window("可可助手", "user", server, report=args.smoke_report, screenshot=args.screenshot, smoke_js=SMOKE)

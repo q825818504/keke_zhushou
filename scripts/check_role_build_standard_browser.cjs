@@ -70,19 +70,32 @@ for (const forbidden of ['KekeVision', '/inventory/equipment/', 'NativeAssemblyP
     await page.locator('[data-source-select] option[value="native"]').waitFor({state:'attached'});
     const nativeSources=await page.locator('[data-source-select] option').allTextContents();
     assert(nativeSources.some(text=>text.includes('DLL 离线快照')&&text.includes('2026-10-07T10:00:00+00:00')),nativeSources);
-    const roleName=await page.locator('[data-cassette-score-role] b').first().textContent();
-    const roleId=await page.locator('[data-cassette-score-role]').first().getAttribute('data-cassette-score-role');
+    // Haniya has just one recommended P5 substat. Both versions must account for the other three slots.
+    const roleId='haniya';
+    const haniya=page.locator('[data-cassette-score-role="haniya"]');
+    await haniya.click();
+    const roleName=await haniya.locator('b').textContent();
     await page.route('**/inventory/snapshot?**source=native',async route=>{
       const response=await route.fetch();const data=await response.json();
+      const subs=[{name:'攻击力',value:.0375,is_percent:true},{name:'环合强度',value:10},{name:'生命值',value:120},{name:'防御力',value:12}];
       data.inventory.equipment={saved_at:'2026-10-07T10:00:00+00:00',coverage:{collection_complete:true},records:[
         {instance_id:'native-drive',category:'drive',shape:'EquipmentGeometry_hen2',rarity:'Orange',
-         equipped_character_id:'777',sub_attributes:[{name:'攻击力',value:.0375,is_percent:true}]},
-        {instance_id:'native-tape',category:'tape',name:'森林萤火之心',rarity:'Orange',main_attributes:[{name:'攻击力',value:.1,is_percent:true}]}
+         equipped_character_id:'777',placement:{row:1,column:1},sub_attributes:subs},
+        {instance_id:'native-tape',category:'tape',name:'音速蓝刺猬',rarity:'Orange',main_attributes:[{name:'攻击力',value:.1,is_percent:true}],
+         equipped_character_id:'777',sub_attributes:subs}
       ]};data.inventory.characters={records:[{character_id:'777',name:roleName}]};
       await route.fulfill({response,json:data});
     });
     await page.locator('[data-source-select]').selectOption('native');
-    await page.waitForFunction(()=>document.querySelector('.rb-source')?.textContent.includes('2 件装备'));
+    await page.waitForSelector('#userRoleBuildRoute .rb-item-breakdown');
+    async function checkSinglePriority(panel) {
+      assert.deepEqual(await panel.locator('.rb-item-score strong').allInnerTexts(), ['32.5','43.8']);
+      assert.match(await panel.locator('.rb-item-breakdown').innerText(), /主属性 15\.0.*副属性 17\.5/);
+      assert.equal(await panel.locator('.rb-score-total > b:not(.rb-grade)').innerText(), '36.9');
+      assert.match(await panel.locator('.rb-scoring-help').textContent(), /基础分和命中奖励/);
+      assert.match(await panel.locator('.rb-sub-breakdown').last().innerText(), /命中 1\/4.*基础 25 \+ 奖励 18\.75/s);
+    }
+    await checkSinglePriority(page.locator('#userRoleBuildRoute'));
     await page.evaluate(()=>{window.Worker=class {postMessage(data){window.__offlineSnapshot=data.snapshot;window.__offlineWorker=this;}terminate(){}};});
     await page.locator('[data-build-calculate]').click();
     const offline=await page.evaluate(()=>window.__offlineSnapshot);
@@ -130,6 +143,13 @@ for (const forbidden of ['KekeVision', '/inventory/equipment/', 'NativeAssemblyP
 
     await page.locator('[data-user-route="role-build-plus"]').click();
     await page.locator('#userRoleBuildPlusRoute').waitFor({ state: 'visible' });
+    const board=offline.characters.find(role=>role.character_id===roleId).board;
+    await page.evaluate(data=>window.KekeRoleBuild.setSnapshot(data), {
+      ready:true,account:'示例账号',account_uid:'123456789012',
+      characters:[{character_id:1020,name:roleName,board}],
+      items:offline.items.map(item=>({...item,owner:1020}))
+    });
+    await checkSinglePriority(page.locator('#userRoleBuildPlusRoute'));
     assert.deepEqual(pageErrors, []);
     console.log(`Offline DLL/OCR role-build passed: optional UID, timestamp selection, native attributes/owner projection, ${roleIds.length} roles, no DLL read/equipment API, PLUS retained.`);
   } finally {

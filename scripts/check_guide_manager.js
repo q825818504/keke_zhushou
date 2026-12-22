@@ -49,9 +49,10 @@ current.remove(seed.id);
 custom.source_order = -1;
 current.save(custom);
 const names = custom.member_character_ids.map(id => sandbox.window.characterKnowledge[id]?.name || Object.values(sandbox.window.characterKnowledge).find(c => c.id === id).name);
-const plan = sandbox.userTeamBuildPlans(names[0]).find(p => p.id === custom.id);
+// A saved guide belongs in the full search even if stronger routes take the top three.
+const plan = sandbox.userTeamCollectPlans(names[0]).find(p => p.id === custom.id);
 assert.ok(plan, "saved custom guide is available to the user solver");
 current.save({ ...custom, editorial: { ...custom.editorial, active: false } });
-assert.ok(!sandbox.userTeamBuildPlans(names[0]).some(p => p.id === custom.id), "disabled guides are excluded");
+assert.ok(!sandbox.userTeamCollectPlans(names[0]).some(p => p.id === custom.id), "disabled guides are excluded");
 assert.ok(!app.includes("userTeamGoal"), "preferences removed from runtime");
 console.log("Guide checks passed: edit/create, reload, delete/undo, atomic imports, provenance, solver integration and disable.");

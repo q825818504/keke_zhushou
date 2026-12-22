@@ -314,7 +314,7 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
                 '/inventory/equipment/inspect','/inventory/equipment/preview','/inventory/equipment/assemble-preview','/inventory/equipment/start','/inventory/equipment/cancel',
                 '/inventory/equipment/save-build','/inventory/equipment/delete-build','/inventory/equipment/saved-preview',
                 '/inventory/equipment/state-preview','/inventory/equipment/state-start','/inventory/equipment/state-cancel',
-                '/inventory/management/save','/inventory/game-directory/detect','/inventory/game-directory/browse',
+                '/inventory/management/save','/inventory/ultra-priorities/save','/inventory/game-directory/detect','/inventory/game-directory/browse',
                 '/inventory/ui-assembly/start','/inventory/ui-assembly/cancel'):
                 self.send_error(404)
                 return
@@ -378,9 +378,18 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
                     result=inventory.state_actions.cancel()
                 elif path=='/inventory/management/save':
                     result={'annotations':inventory.management.save(body.get('account'),body.get('source'),body.get('updates'))}
+                elif path=='/inventory/ultra-priorities/save':
+                    result=inventory.ultra.save(body.get('account'),body.get('account_uid'),body.get('character_id'),body.get('priorities'))
                 elif '/equipment/' in path:
                     action=path.rsplit('/',1)[1]
-                    if action=='inspect':result=inventory.equipment.inspect(body.get('account') or inventory.config.get('account'))
+                    if action=='inspect':
+                        result=inventory.equipment.inspect(body.get('account') or inventory.config.get('account'))
+                        if body.get('ultra') is True and result.get('ready'):
+                            uid = result['account_uid']
+                            try:
+                                result['ultra'] = {'roles': inventory.ultra.load(uid), 'file': str(inventory.ultra.path_for(uid))}
+                            except (ValueError, OSError) as error:
+                                result['ultra'] = {'error': str(error)}
                     elif action=='save-build':result=inventory.equipment.save_build_plan(body.get('account'),body.get('selection_id'),body.get('character_id'),body.get('core'),body.get('modules'),body.get('exclude_others'),body.get('complete'))
                     elif action=='delete-build':result=inventory.equipment.delete_build_plan(body.get('account'),body.get('character_id'))
                     elif action=='saved-preview':result=inventory.equipment.preview_saved(body.get('account'),body.get('character_id'))

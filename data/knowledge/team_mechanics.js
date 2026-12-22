@@ -41,6 +41,24 @@ window.KekeTeamMechanics = (() => {
     黯星: ["魂", "暗"], 浊燃: ["咒", "暗"], 覆纹: ["灵", "咒"] };
   const isPlayable = id => typeof id === "string" && id !== "tajiduo";
 
+  // A guide describes one rotation. Its existence alone does not establish a
+  // sustained damage role. Re-evaluate the same policy for old cached guides.
+  const mainRoutes = new Set([
+    "zhenhong","xiaozhi","nanali","bohe","kaesi","mingyin","canhong",
+    "baizang","anhunqu","heiyu","haiyue","exe","nixia"
+  ]);
+  // This is a default for unpinned slots only. A maintained, valid rotation
+  // can always be chosen explicitly, regardless of the encyclopedia role.
+  function leadMode(id, kind, members = []) {
+    if (!isPlayable(id)) return "support";
+    // These are secondary rotations on a team with a competing field carry.
+    if (id === "bohe" && members.some(t => ["nanali","canhong","baizang"].includes(t))) return "manual";
+    if (id === "haiyue" && members.some(t => ["anhunqu","nixia"].includes(t))) return "manual";
+    if (mainRoutes.has(id)) return "auto";
+    // A future character needs both an explicit damage role and a maintained guide.
+    return !Object.hasOwn(routes,id) && kind === "main" ? "auto" : "manual";
+  }
+
   // Read the effective skills/parameters after application of maintainer overrides.
   // City skills, unselected awakenings, and weapon suggestions grant no combat effect.
   function actor(name, data, kind, investment) {
@@ -148,6 +166,146 @@ window.KekeTeamMechanics = (() => {
         derivedReactions: possible.filter(r => r.attrs.length === 3).map(r => r.name) } };
     }
     return { analyze };
+  }
+
+  // Relative priorities for complete rotations. Use the actual actors, enhancements
+  // and gauge sources chosen below. A party name/tag, rarity or extra possible
+  // reaction is not a reason to promote it. See docs/team-mechanics.md for sources.
+  function assessLineup({core, party, primary, sources, enhanced, relay, dualStar, crowd, fit, combined}) {
+    const find = id => party.find(c => c.id === id);
+    const mode = leadMode(core.id,core.kind,party.map(c => c.id));
+    const result = (priority,reason) => ({priority,reason,leadMode:mode,
+      label:mode === "support" ? "仅供参考" : mode === "manual" ? "指定打法"
+        : ["备选阵容","核心成型","优先推荐"][priority]});
+    const priority = text => result(2,text);
+    const complete = text => result(1,text);
+    if (mode === "support")
+      return result(0,core.name + "更适合承担" + (core.route?.duty || "辅助") + "，该带队记录不进入推荐");
+    if (mode === "manual") {
+      if (core.id === "dafutier") {
+        const twoAssists = sources.has("浊燃") && sources.has("黯星") && core.has("同振",/援护技.+叠层/);
+        if (twoAssists && enhanced("dafutier","失谐"))
+          return result(1,"两次援护叠满同振，失谐配合破鞘，让达芙蒂尔接手破韧和爆发");
+        return result(0,"达芙蒂尔打破韧爆发，同振要靠实际援护叠层，不预设一觉强化");
+      }
+      if (core.id === "lingke") return result(0,"按指定的合击打法分配前台，需主动选择合击队友");
+      if (core.id === "xun") return result(0,"按指定的时停打法分配前台，先记技能再攒满时计");
+      return result(0,"已按你的选择让" + core.name + "带队，队友在输出前完成准备");
+    }
+    if (!fit || crowd) return result(0,crowd ? "有队友需要额外占用前台，需错开输出时间" : "按已有攻略安排输出，主环合对主C的直接收益有限");
+
+    const healer = find("yiluoyi")?.heal && find("yiluoyi").buff;
+    const gatherBuff = find("zaowu")?.buff && find("zaowu").has("一口吞食", /吸附/);
+    const tune = find("lingke")?.shred;
+    const speaker = find("haniya")?.buff && find("haniya").offField;
+    const feather = find("heiyu")?.quick && find("heiyu").mark;
+    const fastStar = feather && sources.get("黯星") === "heiyu" && enhanced("heiyu","黯星");
+    const breakAssist = find("dafutier")?.has("同振", /援护技.+叠层/);
+    const nightmare = find("anhunqu")?.has("起床气加载中");
+    const copy = healer && enhanced("yiluoyi","创生");
+    const refresh = enhanced("mingyin","延滞");
+    const lengthen = enhanced("hasuoer","延滞");
+    const light = sources.get("延滞");
+    const relayLight = light === "yiermu" && find("yiermu")?.quick && find("yiermu").buff
+      && enhanced("yiermu","延滞");
+    const zeroLight = light === "ling" && find("ling")?.quick;
+    const quickBurn = enhanced("canhong","浊燃") && find("canhong")?.firstCharge
+      && sources.get("浊燃") === "canhong";
+
+    switch (core.id) {
+      case "canhong":
+        if (!core.has("绯影闪", /幻境状态解除/) || !core.has("燎原", /魇舞.+追加攻击/)) break;
+        if (primary === "失谐" && quickBurn && fastStar) {
+          if (breakAssist && enhanced("dafutier","失谐")) {
+            if (tune) return priority("两次援护帮达芙蒂尔破韧，灵可手选残虹减咒抗，整段幻境留给残虹");
+            if (gatherBuff || healer) return priority("残虹和黑羽分两次启动失谐，达芙蒂尔短打破韧，再由残虹驻场");
+            return complete("黑羽衔接黯星，达芙蒂尔叠同振，残虹接幻境输出");
+          }
+          if (nightmare && (gatherBuff || healer) && enhanced("anhunqu","失谐"))
+            return complete("残虹与黑羽能连续启动两种状态，安魂曲的额外结算仍需目标已倾陷");
+        }
+        if (combined && quickBurn && (gatherBuff || healer))
+          return priority("先让浊燃持续叠层，再给魇舞安排覆纹和咒抗削减，幻境内不用切人");
+        if (primary === "覆纹" && tune && enhanced("lingke","覆纹")) {
+          if (gatherBuff && healer) return priority("早雾聚怪，伊洛伊治疗，灵可强化覆纹内的魇舞，适合清群怪");
+          return complete("灵可减咒抗并强化覆纹，魇舞可以连续触发追加");
+        }
+        if (quickBurn && (breakAssist || nightmare)) return complete("暗位接援护启动浊燃，残虹持续叠层并完成幻境连段");
+        if (primary === "覆纹") return result(0,"需要为覆纹单独准备环合值，优先让残虹在状态内打完魇舞");
+        break;
+      case "zhenhong":
+        if (primary !== "盈蓄" || !enhanced("zhenhong","盈蓄") || !core.has("独行",/前台/)) break;
+        if (copy && (refresh || lengthen) && relayLight && enhanced("yiermu","盈蓄"))
+          return priority("曳尔沐叠光伤，" + (refresh ? "明音凛补施" : "哈索尔延长") + "延滞，让真红驻场触发独行");
+        if (copy && (refresh || lengthen) && zeroLight)
+          return priority("零快速接延滞，伊洛伊复制创生株，真红可留场持续触发独行");
+        if ((copy || enhanced("jiuyuan","创生")) && (zeroLight || relayLight))
+          return complete("光位能连续衔接两次环合，把花命中的时间留给真红");
+        break;
+      case "mingyin":
+        if (primary === "延滞" && refresh && (relayLight || zeroLight)) {
+          if (feather && enhanced("heiyu","浸染") && healer)
+            return priority("先启动延滞，再用黑羽另开浸染，明音凛在增伤期内集中打同调共振");
+          if (lengthen && healer) return complete("哈索尔延长首次延滞，给明音凛的反复补施留足时间");
+        }
+        if (primary === "浸染" && feather && sources.get("浸染") === "heiyu" && enhanced("heiyu","浸染")) {
+          if (healer && (gatherBuff || speaker)) return priority("黑羽快速启动并延长浸染，双辅助覆盖明音凛的相伤连段");
+          return complete("黑羽启动浸染，明音凛在延长的相伤增益内输出");
+        }
+        break;
+      case "exe":
+        if (!fastStar || !enhanced("exe","黯星"))
+          return result(0,"这条路线需要先攒环合值，给 Exe 留出靠连击提高评分的时间");
+        if (primary === "黯星" && gatherBuff && (healer || tune || speaker))
+          return priority("黑羽帮 Exe 快速升至 SS，早雾提供增攻，" + (tune ? "灵可手选 Exe 降暗抗" : healer ? "伊洛伊保证续航" : "哈尼娅用音箱接连击"));
+        if (healer || speaker || tune || gatherBuff)
+          return complete("黑羽快速触发黯星，Exe 用高评分攒帧并带动失乐鸟");
+        break;
+      case "nixia":
+        if (relay) return result(0,"选择后台破绽时要预留凝实情感，适合队友分段接力");
+        if (primary === "黯星" && fastStar && dualStar && core.has("闪将",/援护技/) && (breakAssist || nightmare) && (healer || gatherBuff))
+          return priority("黑羽切暗位用援护触发闪将，妮夏接手前台，留三层凝实情感打将军");
+        if (dualStar && (primary === "失谐" || primary === "黯星") && (breakAssist || nightmare))
+          return complete("暗位让妮夏能用双将直接施加黯星，仍需提前攒满逸散思绪");
+        break;
+      case "anhunqu":
+        if (primary !== "失谐" || !fastStar || !enhanced("anhunqu","失谐")) break;
+        if (quickBurn && gatherBuff) return priority("残虹开浊燃、黑羽补黯星，安魂曲速切打噩梦，倾陷后再争取一次失谐");
+        if (gatherBuff || healer || quickBurn) return complete("黑羽加快黯星启动，给安魂曲留出倾陷时的输出窗口");
+        break;
+      case "heiyu":
+        if (fastStar && (nightmare || breakAssist) && (gatherBuff || healer || speaker))
+          return complete("先由暗位触发失乐鸟，再让黑羽开终结打魔女连段");
+        if (primary === "浸染" && enhanced("heiyu","浸染") && feather && healer)
+          return complete("相位接浸染，让黑羽回场打魔女连段");
+        break;
+      case "nanali":
+        if (primary === "创生" && sources.get("创生") === "ling" && find("ling")?.quick && enhanced("nanali","创生")
+          && [copy,enhanced("jiuyuan","创生"),enhanced("xun","创生")].filter(Boolean).length >= 2)
+          return complete("零开创生，队友增强创生株的输出，娜娜莉进权柄后不再切人");
+        break;
+      case "kaesi":
+        if (primary === "延滞" && lengthen && zeroLight && enhanced("kaesi","延滞") && !refresh)
+          return complete("零快速开延滞，哈索尔延长覆盖，卡厄斯等解除再结算");
+        break;
+      case "baizang":
+        if (enhanced("baizang","浊燃") && sources.get("浊燃") === "baizang" && healer && (fastStar || gatherBuff))
+          return complete("白藏以言灵字续浊燃，治疗补偿耗血");
+        break;
+      case "haiyue":
+        if (primary === "黯星" && enhanced("haiyue","黯星") && fastStar)
+          return result(0,"黑羽替海月启动黯星，华彩要保持命中，泛音等黯星结束再结算");
+        return result(0,"海月需要在华彩期间持续命中，水母弹分散时对单输出会受影响");
+      case "bohe":
+        return result(0,primary === "创生"
+          ? "薄荷扩大创生花的伤害范围，适合清群怪，不能增加花数"
+          : "让薄荷在覆纹期间集中打灵伤，尽量用范围技覆盖多个目标");
+      case "xiaozhi":
+        if (primary === "盈蓄" && enhanced("xiaozhi","盈蓄") && copy && (zeroLight || relayLight) && (refresh || lengthen))
+          return complete("盈蓄回能支持开市场，仍要积累金谷并承担结算波动");
+        break;
+    }
+    return result(0,"有完整起手和输出步骤，缺少部分专门配合或需要更多准备");
   }
 
   // The support level is deliberately separate from the count of available attributes.
@@ -288,20 +446,61 @@ window.KekeTeamMechanics = (() => {
         if (enhanced("yi","延滞")) add(2,"翳的影刺锁定已有延滞的目标才会补施");
         if (enhanced("yiermu","延滞")) add(2,"曳尔沐延迟补施一次，不连续自触发");
       }
-      if (primary === "延滞" && enhanced("heiyu","浸染") && core.element === "相")
-        add(2,"另用黑羽的魂相援护补浸染，覆盖相伤窗口");
+      if (primary === "延滞" && enhanced("heiyu","浸染") && core.element === "相") {
+        if (is("mingyin") && find("heiyu")?.quick && find("heiyu").mark && refresh) {
+          rotation.push("明音凛先挂泛音列或铺音域，再换黑羽用「" + find("heiyu").quick + "」攒满环合值，切回明音凛援护命中开浸染");
+          participants.add("heiyu");
+          sources.set("浸染","heiyu");
+          add(2,"另用魂相援护补浸染，覆盖明音凛的相伤窗口");
+        } else if (find("heiyu")?.quick)
+          add(2,"另用黑羽的魂相援护补浸染，覆盖相伤窗口");
+      }
     }
     if (primary === "盈蓄") {
       if (enhanced("edjia","盈蓄")) caution(7,"埃德嘉改为一次供能，不能再按每朵花连续回能");
       if (enhanced("zhenhong","盈蓄") && is("zhenhong")) {
         focus += 5;
-        if (!find("ling")?.quick) caution(10,"替代光位需要另做准备，缺少零的盈蓄回复");
+        if (sources.get("延滞") === "yiermu" && find("yiermu")?.quick)
+          caution(1,"曳尔沐需要先在前台提升信号，终结后转后台，不能当作零的盈蓄回复");
+        else if (sources.get("延滞") !== "ling" || !find("ling")?.quick)
+          caution(10,"替代光位需要另做准备，缺少零的快速启动");
+        if (enhanced("mingyin","延滞") && enhanced("yiluoyi","创生")) {
+          focus += 2;
+          assists.push("明音凛先挂泛音列或音域再交给真红，周期补施可覆盖后续复制株的花，不必切走真红");
+        }
         add(4,"独行在真红驻场时追加伤害并叠攻击，触发间隔至少 1 秒");
         caution(0,"终结能量不能替代桀骜斗志，变身后不要换人");
       }
       if (is("xiaozhi") && enhanced("xiaozhi","盈蓄")) add(4,"飞鸟症候群增加前台回能，金谷仍要另攒");
       if (enhanced("yiermu","盈蓄") && core.element === "光") add(4,"中继节点随盈蓄回能叠加光属性伤害");
       if (healOnFlower && !permanent) caution(1,"回复依赖花命中延滞目标，窗口外没有独立治疗");
+    }
+    // Two separate gauges: never reuse 殷红幻景 for a second reaction.
+    const combined = is("canhong") && primary === "浊燃" && sources.get("浊燃") === "canhong"
+      && enhanced("lingke","覆纹") && find("lingke")?.shred && core.has("燎原", /魇舞.+追加攻击/);
+    if (combined) {
+      rotation.push("灵可另攒满环合值，手选残虹合击减咒抗，再切残虹援护命中开覆纹");
+      participants.add("lingke");
+      add(5,"灵可的弱点感应增强覆纹追加，魇舞视为追加攻击");
+      caution(0,"残虹入战的满环合值只有一次，灵可合击不代替第二次攒满和援护");
+    }
+    if (is("dafutier")) {
+      const twoAssists = sources.has("浊燃") && sources.has("黯星");
+      output = "达芙蒂尔用见此终幕解放左眼，同振满两层后用如响斯应，衔接幻影移行";
+      if (has("canhong")) {
+        assists.push("残虹负责起手和补持续伤害，幻境连段留到达芙蒂尔的爆发空档");
+        if (twoAssists && core.has("同振",/援护技.+叠层/))
+          add(3,"浊燃与黯星各由一次援护触发，可在达芙蒂尔爆发前叠满同振");
+      }
+      if (!twoAssists) caution(0,"这套起手只计算一次援护，需另一次援护才能用强化同振");
+    }
+    if (is("canhong") && has("dafutier")) {
+      const stacked = ((sources.has("浊燃") && sources.has("黯星")) || combined) && find("dafutier").has("同振", /援护技.+叠层/);
+      if (stacked && !combined) add(3,"两次援护分别叠同振，达芙蒂尔用如响斯应破韧后让残虹进幻境");
+      else if (stacked) assists.push("第二次援护是残虹入场，达芙蒂尔即使叠满同振也留到下一次换人再用");
+      else caution(0,"达芙蒂尔的同振需要两次实际援护，未满层先交还前台");
+      output = "先完成达芙蒂尔的短打和队友增益，再由残虹用绯影闪进幻境，魇舞叠蚀心，临近结束用强化离魂错收尾";
+      caution(0,"残虹离场会解除幻境，先完成队友的准备动作");
     }
     if (uses("浊燃")) {
       const stacking = enhanced("canhong","浊燃");
@@ -327,6 +526,8 @@ window.KekeTeamMechanics = (() => {
         add(5,"额外得分把低于 SS 的评分拉到 SS，加快攒帧");
         if (sources.get("黯星") === "heiyu" && find("heiyu")?.mark && find("heiyu").quick) add(4,"黑羽快速开黯星，失乐羽由 Exe 驻场命中触发");
         if (core.has("临时超频", /冷却/)) output += "，残像命中可缩短变轨冷却";
+        if (core.has("临时超频", /召唤物.+最多提供2层/) && core.has("量化算法", /所有伤害都属于召唤物/))
+          assists.push("Exe 自己能触发临时超频的召唤物增伤，每名触发者最多两层，不预设开场叠满");
         if (core.tiers.some(t => /评分.+不会下降/.test(t.description))) assists.push("已填共鸣解锁本场评分不下降");
         else caution(0,"评分会回落，受击时也会降低");
       }
@@ -381,6 +582,7 @@ window.KekeTeamMechanics = (() => {
       roles[c.id] = lead ? (is("nixia") ? (relay ? "后台破绽" : "前台将军") : "主输出") : duty;
       if (!lead && c.id === "heiyu") roles[c.id] = reserveFeather && sources.get("黯星") !== c.id ? "接力浸染"
         : c.quick && [...sources.values()].includes(c.id) ? "启动协攻" : "协攻增攻";
+      if (!lead && is("dafutier") && c.id === "canhong") roles[c.id] = sources.get("浊燃") === c.id ? "浊燃起手" : "持续伤害";
       if (!lead && c.id === "nanali" && !uses("创生")) roles[c.id] = "灵伤短打";
       if (!lead && c.id === "hasuoer" && uses("延滞")) roles[c.id] = "延长延滞";
       if (!lead && c.id === "mingyin" && !uses("延滞")) roles[c.id] = "相伤短打";
@@ -406,7 +608,7 @@ window.KekeTeamMechanics = (() => {
     const offField = companions.filter(c => c.offField
       && !(c.id === "heiyu" && reserveFeather && sources.get("黯星") !== c.id));
     const shred = companions.find(c => c.shred);
-    if (shred) add(2, "灵可手选" + core.name + "合击降低" + core.element + "抗性，自动模式默认选首位");
+    if (shred) assists.push("灵可手选" + core.name + "合击降低" + core.element + "抗性，自动模式默认选首位");
     if (find("zaowu")?.has("一口吞食",/吸附/) && ["exe","lingke","bohe","mingyin"].includes(core.id)) {
       add(2,"早雾可聚拢小怪，首领不预设压制或减防");
     }
@@ -421,12 +623,20 @@ window.KekeTeamMechanics = (() => {
     if (shares.length && !permanent) caution(0,"分摊依赖剩余生命，不能替代独立治疗");
     if (is("baizang") && !healers.length) caution(3,"白藏需要管理耗血，本队没有独立治疗");
     if (primary && !access) caution(0,"需要提前攒满环合值，普通换人不会直接触发");
+    if (!protections.length && !party.some(c => c.sustain))
+      caution(0,"没有独立治疗或护盾，需要自行躲开关键攻击");
 
     const setup = Math.min(4, access) * 2;
-    const utility = Math.min(2,buffs.length)*2 + Math.min(2,offField.length + Number(Boolean(relay && !is("nixia"))))*2
+    // A targeted resistance debuff is a separate benefit even when reaction
+    // synergy is already capped. It affects only the elemental part of mixed damage.
+    const resistance = !shred ? 0 : is("nixia") || is("fadiya") ? 1 : 2;
+    const utility = resistance + Math.min(2,buffs.length)*2 + Math.min(2,offField.length + Number(Boolean(relay && !is("nixia"))))*2
       + (counts.support ? 2 : 0) + (counts.secondary ? 1 : 0);
     const safety = healers.length ? 6 : shields.length ? 5 : shares.length ? 3 : counts.sustain ? 5 : healOnFlower ? 2 : 0;
     const synergy = Math.min(15,link);
+    const assessment = assessLineup({core,party,primary,sources,enhanced,relay,dualStar,crowd,fit,combined});
+    if (assessment.leadMode === "support") roles[core.id] = core.route?.duty || "支援";
+    if (assessment.leadMode === "manual" && core.id === "dafutier") roles[core.id] = "破韧爆发";
     const quality = focus + setup + synergy + utility + safety - cost;
     // Use documented, unlocked resonance milestones as a tie-break, never a fixed
     // per-level damage bonus. Ownership of a signature arc is only a preference.
@@ -455,10 +665,10 @@ window.KekeTeamMechanics = (() => {
       if (c.investment.hasSignatureArc) investmentNotes.push(c.name + "（专属弧盘）");
       return sum + unlocked.length + Number(c.investment.hasSignatureArc);
     },0);
-    return { valid:true, quality, investment, investmentNotes, roles, counts, output, survival, assists, cautions,
+    return { valid:true, ...assessment, quality, investment, investmentNotes, roles, counts, output, survival, assists, cautions,
       openerId:sources.values().next().value || "",
       rotation:rotation.join("。"), components:{focus,setup,synergy,utility,safety,cost} };
   }
 
-  return { create, isPlayable };
+  return { create, isPlayable, leadMode };
 })();

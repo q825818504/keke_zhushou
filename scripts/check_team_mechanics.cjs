@@ -25,6 +25,8 @@ const first = core => s.userTeamRecommendPlans(core)[0];
 const groups = ts => [...new Set(ts.map(t=>t.source_core_character_id))];
 const selected = p => p.memberNames.join("/");
 const active = new Set(live.map(t=>t.id));
+const autoLeads = new Set("真红 小吱 娜娜莉 薄荷 卡厄斯 明音凛 残虹 白藏 安魂曲 黑羽 海月 Exe 妮夏".split(" "));
+const lockedLeads = new Set([...autoLeads,..."达芙蒂尔 灵可 浔 伊洛伊 哈尼娅 法帝娅 九原 零 曳尔沐 翳 哈索尔".split(" ")]);
 const fullCopy = JSON.stringify(all);
 const read = filename => JSON.parse(fs.readFileSync(path.join(root,"data/knowledge",filename),"utf8").replace(/^\uFEFF/,""));
 const base = read("team_templates.json");
@@ -52,8 +54,28 @@ for (const t of all) {
     assert(!options.some(p=>p.id===t.id), "disabled plan cannot reappear "+t.id);
     continue;
   }
+  const lead = names[t.source_core_character_id];
+  const m = model.analyze(t);
+  assert(lockedLeads.has(lead),lead);
   assert.equal(options[0]?.id,t.id,"exact four-member pool "+t.id);
-  const m = options[0].mechanics;
+  assert.deepEqual(options[0].mechanics,m);
+  assert([0,1,2].includes(m.priority) && m.label && m.reason);
+  if (!autoLeads.has(lead)) assert.notEqual(m.leadMode,"auto",lead);
+  if (m.priority===2) assert.equal(m.leadMode,"auto");
+  if (n.includes("达芙蒂尔") && n.includes("残虹")) {
+    assert.equal(first("").coreName,"残虹");
+    assert.match(m.roles.dafutier,/破韧/);
+    if (lead==="达芙蒂尔") {
+      assert.equal(m.leadMode,"manual");
+      assert.equal(m.roles.canhong,"浊燃起手");
+      assert.match(m.output,/达芙蒂尔.+同振满两层.+如响斯应/);
+      if (n.includes("妮夏")) assert.match(notes(m),/只计算一次援护/);
+      if (n.includes("黑羽")) assert.match(notes(m),/各由一次援护/);
+    } else {
+      assert.equal(lead,"残虹");
+      assert.match(m.output,/残虹.+幻境/);
+    }
+  }
   if(t.source_core_character_id==="nixia" && t.editorial.nixia_mode) {
     const expected=t.editorial.nixia_mode==="relay"? /破绽/:/将军/;
     assert.match(m.output,expected);
@@ -94,7 +116,12 @@ assert(!evaluate("真红",["零","哈索尔","塔吉多"],"延滞").valid);
   assert.equal(k.primaryReaction,"延滞");
   assert(s.userTeamRecommendPlans("卡厄斯").every(p=>["零","哈索尔"].every(n=>p.memberNames.includes(n))));
   assert.match(notes(k.mechanics),/解除/);
-  assert(r.memberNames.includes("零") && r.primaryReaction==="盈蓄");
+  assert(r.primaryReaction==="盈蓄");
+  assert.deepEqual(clone(r.memberNames),["真红","曳尔沐","明音凛","伊洛伊"]);
+  assert.match(r.mechanics.reason,/中继节点|光伤/);
+  const classic=s.userTeamRecommendPlans("真红",new Set(["曳尔沐"]));
+  assert(classic.length && classic.every(p=>p.memberNames.includes("零")&&p.primaryReaction==="盈蓄"));
+  assert.match(classic[0].mechanics.survival,/零随盈蓄回复/);
   assert.match(r.mechanics.rotation,/创生.*延滞.*命中同一延滞目标/);
   assert.match(notes(r.mechanics),/独行/);
   const delayed = evaluate("卡厄斯",["曳尔沐","黑羽","伊洛伊"],"浸染");
@@ -124,11 +151,13 @@ assert(!evaluate("真红",["零","哈索尔","塔吉多"],"延滞").valid);
   reduced.forEach(skill=>{skill.parameters=[];});
   data["黑羽"].knowledge.skills=reduced;
   assert(s.userTeamMechanics().analyze(star).components.setup<fast.components.setup);
+  assert(s.userTeamMechanics().analyze(star).priority<fast.priority);
   data["黑羽"].knowledge.skills=original;
   const starCycle=s.window.esperCycleKnowledge.cycles.find(c=>c.name==="黯星");
   const enhancements=starCycle.enhancements;
   starCycle.enhancements=enhancements.filter(x=>x.character_id!=="exe");
   assert(!notes(s.userTeamMechanics().analyze(star)).includes("额外得分"));
+  assert(s.userTeamMechanics().analyze(star).priority<fast.priority);
   starCycle.enhancements=enhancements;
   run("userTeamInvestmentByCharacterId={exe:{resonance:2}}");
   assert.equal(s.userTeamMechanics().analyze(star).investment,0,"no invented per-level bonus");
@@ -223,10 +252,97 @@ assert(!evaluate("真红",["零","哈索尔","塔吉多"],"延滞").valid);
   Object.values(data).forEach((c,i)=>{[c.rarity,c.rating]=vals[i];});
   s.window.teamGuideStore=original;
 }
+// A manual guide must be available with its own rotation without influencing automatic leads.
+{
+  const manual=live.filter(t=>t.source_core_character_id==="dafutier" && t.member_character_ids.includes("canhong"));
+  const standard=live.filter(t=>t.source_core_character_id==="canhong" && t.member_character_ids.includes("dafutier"));
+  assert.equal(manual.length,21);
+  assert.equal(manual.length,standard.length);
+  for (const t of manual) {
+    const good=standard.find(x=>t.member_character_ids.every(i=>x.member_character_ids.includes(i)));
+    assert(good,"each four-member pool has both alternatives");
+    const original=s.window.teamGuideStore;
+    const earlier=clone(t);
+    delete earlier.editorial.opener_id;
+    delete earlier.editorial.reaction_id;
+    s.window.teamGuideStore={all:()=>[earlier,good]};
+    selectPool(t.member_character_ids.map(i=>names[i]));
+    assert.equal(first("").id,good.id);
+    assert.equal(first("达芙蒂尔").id,t.id,"old records without explicit opening data still work");
+    assert.equal(s.userTeamCanPin("达芙蒂尔"),true);
+    assert.equal(first("残虹").id,good.id);
+    earlier.editorial.active=false;
+    assert.equal(first("达芙蒂尔"),undefined,"never substitute an unlocked alternative");
+    s.window.teamGuideStore=original;
+  }
+  selectPool(["达芙蒂尔","阿德勒","早雾","哈尼娅"]);
+  assert.equal(s.userTeamRecommendPlans().length,0,"do not upgrade a specialist to a default carry");
+  assert.equal(first("达芙蒂尔").mechanics.leadMode,"manual");
+  selectPool(["娜娜莉","九原","伊洛伊","零"]);
+  assert.equal(first("").coreName,"娜娜莉");
+  for(const n of ["九原","零","伊洛伊"])assert.equal(first(n).coreName,n);
+  assert.equal(first("").coreName,"娜娜莉");
+  selectPool(pool);
+}
+// Check gameplay reasons and the effect of changing conditions, not source order.
+{
+  const encore=evaluate("明音凛",["黑羽","曳尔沐","伊洛伊"],"延滞");
+  assert.match(encore.rotation,/曳尔沐.+开延滞.+黑羽.+葬羽冥.+明音凛.+开浸染/);
+  assert.equal(encore.priority,2);
+  const burn=evaluate("残虹",["达芙蒂尔","灵可","早雾"],"浊燃");
+  assert.equal(burn.priority,2);
+  assert.match(burn.rotation,/残虹.+达芙蒂尔.+浊燃.+灵可另攒满.+覆纹/);
+  assert.doesNotMatch(burn.rotation,/失谐/);
+  assert.match(notes(burn),/下一次换人/);
+  const real=evaluate("残虹",["达芙蒂尔","黑羽","灵可"],"失谐");
+  assert.equal(real.priority,2);assert.match(notes(real),/两次援护.+如响斯应/);
+  assert.match(real.survival,/无独立/);
+  const direct=evaluate("残虹",["达芙蒂尔","妮夏","伊洛伊"],"失谐");
+  assert.notEqual(direct.priority,2);
+  assert.doesNotMatch(notes(direct),/两次援护分别叠同振/);
+  const swift=pick("Exe",["早雾","黑羽","灵可"],"黯星");
+  const slower=clone(swift);slower.editorial.opener_id="exe";
+  assert.equal(model.analyze(swift).priority,2);
+  assert.equal(model.analyze(slower).priority,0);
+  const unchanged=clone(swift);
+  unchanged.editorial.notes="T0 评分；无条件最强";
+  unchanged.editorial.tags=["1.6超强"];unchanged.source_order=500;
+  assert.deepEqual(model.analyze(swift),model.analyze(unchanged));
+  const strong=first("Exe");
+  assert(strong.memberNames.includes("早雾") && strong.memberNames.includes("黑羽"));
+  const soft=evaluate("Exe",["黑羽","哈尼娅","伊洛伊"],"黯星");
+  assert(soft.quality>strong.score && soft.priority<strong.priority,"dedicated synergy before generic utility points");
+  const tops=s.userTeamRecommendPairs([]).pairs;
+  assert(tops.every(p=>p.first.priority===2 && p.second.priority===2));
+  assert(!tops.some(p=>p.first.coreName==="小吱" || p.second.coreName==="小吱"));
+  assert.equal(first("小吱").coreName,"小吱","a deliberate DPS lock is honored");
+  selectPool(pool.filter(n=>n!=="黑羽"));
+  assert.equal(first("Exe").priority,0,"no fast Nova in this catalog without Blackbird");
+  const alternative=s.userTeamRecommendPairs(["残虹"]).pairs[0];
+  assert.equal(alternative.first.primaryReaction,"浊燃");
+  assert( alternative.first.memberNames.includes("灵可") && alternative.minPriority === 2);
+  selectPool(pool.filter(n=>!["伊洛伊","黑羽","早雾","灵可"].includes(n)));
+  assert(s.userTeamRecommendPairs().pairs.every(p=>p.minPriority<2 && p.sumPriority<4));
+  const shot=pool.filter(n=>!["卡厄斯","哈索尔","Exe"].includes(n));
+  selectPool(shot);
+  const result=s.userTeamRecommendPairs(["残虹"]);
+  assert(result.total>3 && result.total<12259);
+  assert.equal(result.pairs[0].first.coreName,"残虹");
+  assert(result.pairs[0].first.memberNames.includes("达芙蒂尔"));
+  assert.equal(result.pairs[0].second.coreName,"真红");
+  assert(result.pairs.every(p=>p.minPriority===2));
+  selectPool(pool);
+  const balance=s.userTeamRecommendPairs(["残虹","安魂曲"]).pairs[0];
+  assert(!balance.first.memberNames.includes("黑羽"));
+  assert(balance.second.memberNames.includes("黑羽"));
+  assert(balance.first.memberNames.includes("灵可"));
+}
 const full=s.userTeamRecommendPlans();
 assert(new Set(full.map(p=>p.coreName)).size>1,"comparable leads should be offered");
 const cores=groups(live);
 const sets=new Map(cores.map(c=>[c,live.filter(t=>t.source_core_character_id===c)]));
+assert.equal(cores.length,lockedLeads.size);
+for(const name of pool) assert.equal(s.userTeamCanPin(name),lockedLeads.has(name),name);
 let pairCount=0, feasible=0;
 for(const [i,a] of cores.entries()) for(const b of cores.slice(i+1)){
   const count=sets.get(a).reduce((sum,x)=>sum+sets.get(b).filter(y=>!y.member_character_ids.some(id=>x.member_character_ids.includes(id))).length,0);
@@ -243,7 +359,8 @@ for(const [i,a] of cores.entries()) for(const b of cores.slice(i+1)){
   pairCount+=count;
   if(count)feasible++;
 }
-assert.equal(s.userTeamRecommendPairs([]).total,pairCount);
+assert(feasible>0 && pairCount>=s.userTeamRecommendPairs([]).total);
+assert.equal(feasible,cores.length*(cores.length-1)/2,"each valid pair of explicit leads has a disjoint option");
 for(const locks of [["Exe","妮夏"],["娜娜莉","浔"],["明音凛","卡厄斯"]]){
   const p=s.userTeamRecommendPairs(locks).pairs[0];
   assert(p,locks.join(" + ")+" must have an independent route");
@@ -253,4 +370,4 @@ for(const locks of [["Exe","妮夏"],["娜娜莉","浔"],["明音凛","卡厄斯
   }
 }
 assert.equal(JSON.stringify(all),fullCopy,"the solver must not edit source guides");
-console.log("Mechanics passed:",checked,"active teams,",healers,"with healing,",feasible,"core pairs,",pairCount,"disjoint pairs. Leads:",full.map(selected).join(" / "));
+console.log("Mechanics passed:",checked,"active teams,",healers,"with healing,",feasible,"manual core pairs,",s.userTeamRecommendPairs([]).total,"distinct auto partitions. Leads:",full.map(selected).join(" / "));

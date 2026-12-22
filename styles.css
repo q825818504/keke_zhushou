@@ -1382,7 +1382,12 @@ body.user-mode .breadcrumb span::after { content: "可可助手"; font-size: 13p
 .user-team-pin-slots { display: flex; flex-wrap: wrap; gap: 6px; }
 .user-team-pin-slot { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; color: #423a8d; background: #efedff; border-radius: 999px; font-size: 10px; }
 .user-team-pin-slot i { display: grid; place-items: center; width: 16px; height: 16px; color: #fff; background: #5c52de; border-radius: 50%; font-size: 9px; font-style: normal; }
-.user-team-pin-empty { color: #86868b; font-size: 10px; font-weight: 400; line-height: 1.5; }
+.user-team-pin-slot { border: 1px solid transparent; font-weight: 650; white-space: nowrap; }
+button.user-team-pin-slot:hover, button.user-team-pin-slot:focus-visible { border-color: #8078e7; }
+.user-team-pin-slot.is-auto, .user-team-pin-slot.is-reserved { color: #595970; background: #f4f4f8; }
+.user-team-pin-slot.is-auto { border: 1px dashed #d1d1df; }
+.user-team-pin-slot:is(.is-auto, .is-reserved) i { background: #76768b; }
+.user-team-pin-slot span { font-size: 14px; line-height: 1; }
 .user-team-result-empty { padding: 18px; background: rgba(255, 255, 255, .62); border: 1px dashed rgba(0, 0, 0, .13); border-radius: 18px; }
 .user-team-candidates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
 .user-team-candidate { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; color: #6e6e73; text-align: left; background: rgba(255, 255, 255, .72); border: 1px solid rgba(0, 0, 0, .08); border-radius: 13px; }
@@ -1760,6 +1765,33 @@ body:not(.user-mode) .topbar { position:sticky; top:0; z-index:40; background:rg
 .inventory-settings.inventory-source-controls { align-items:end;grid-template-columns:minmax(0,1fr) auto; }
 .inventory-source-controls > button { min-height:44px;white-space:nowrap; }
 .role-build-plus { display:inline-flex;align-items:center;justify-content:center;margin-left:7px;padding:2px 5px;border:1px solid #b78630;border-radius:3px;background:#fbe6b2;color:#802913;font-size:10px;font-weight:850;font-style:italic;line-height:1.2;letter-spacing:.02em;vertical-align:middle; }
+.role-build-ultra {
+  position:relative; display:inline-flex; flex:none; align-items:center; justify-content:center;
+  margin-left:7px; padding:2px 10px; border:1px solid #b994ff; border-radius:5px;
+  font:italic 800 11px/1.25 "Segoe UI",sans-serif; text-transform:none; letter-spacing:.02em;
+  vertical-align:middle; color:white; text-shadow:0 1px 3px #36107e;
+  background:
+    radial-gradient(circle at 12% 77%, #ffcfff 0 .7px, transparent 1.2px),
+    radial-gradient(circle at 33% 12%, #f8f5ff 0 .6px, transparent 1px),
+    radial-gradient(circle at 89% 22%, white 0 .8px, transparent 1.2px),
+    radial-gradient(ellipse at 88% 100%, #dc78ff, transparent 53%),
+    linear-gradient(115deg,#4a209b,#8138db 49%,#43199c);
+  box-shadow:inset 0 1px 3px #e3d3ff70, 0 1px 5px #862eff55, 0 0 9px #a767ff38;
+}
+.role-build-ultra::before,.role-build-ultra::after {
+  content:""; position:absolute; width:9px; height:11px; left:1px; top:0;
+  clip-path:polygon(50% 0,62% 36%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 36%);
+  background:#fff; animation:ultra-twinkle 2.8s ease-in-out infinite;
+}
+.role-build-ultra::after { inset:auto 1px 0 auto; width:8px; height:9px; animation-delay:-1.45s; }
+@keyframes ultra-twinkle {
+  0%,100% { opacity:.66; transform:scale(.7); }
+  46% { opacity:1; transform:scale(1.16); }
+  62% { opacity:1; transform:scale(.94); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .role-build-ultra::before,.role-build-ultra::after { animation:none; }
+}
 .equipment-categories { margin:0; padding:10px 12px; border:1px solid #dedbe8; border-radius:10px; }
 .equipment-categories legend { padding:0 4px; color:#555260; font-size:12px; }
 .inventory-settings .equipment-categories label { display:flex; flex-direction:row; align-items:center; gap:8px; margin:7px 0; color:#33323e; }
@@ -2056,6 +2088,8 @@ body:not(.user-mode) .topbar { position:sticky; top:0; z-index:40; background:rg
 .rb-role-card small { color:#b8c9df; font-size:11px; }
 .rb-role-card[aria-pressed="true"] small { color:#e6f2ff; }
 .rb-role-card i { align-self:flex-end; width:8px; height:8px; margin-left:auto; background:#47d494; border-radius:50%; }
+.rb-role-card i.is-unconfigured { background:#72829c; }
+.rb-role-card i.is-draft { background:#ffbe70; }
 .rb-role-card i.is-manual { background:#f1b75f; }
 .rb-manual-note { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; padding:11px 12px; color:#f1d9a8; background:#211a10; border:1px solid #66502b; border-radius:7px; font-size:12px; line-height:1.6; }
 .rb-manual-note p { margin:0; }
@@ -2123,6 +2157,72 @@ body:not(.user-mode) .topbar { position:sticky; top:0; z-index:40; background:rg
 .rb-quality-purple { --piece-glow:#d9b1ff; }
 .rb-quality-gold { --piece-glow:#ffd58b; }
 .rb-actions { margin-bottom:24px; padding:0 0 20px; border-bottom:1px solid var(--rb-line); }
+.rb-shared-plan-note { margin:10px 0 0; color:var(--rb-muted); font-size:12px; }
+.rb-workspace .rb-tabs [data-role-build-tab="priorities"] { color:#d6bcff; border-color:#654994; background:#211931; }
+.rb-workspace .rb-tabs [data-role-build-tab="priorities"][aria-pressed="true"] { color:white; background:#7042bf; border-color:#b28af9; }
+#userRoleBuildUltraRoute .rb-header { flex-wrap:wrap; gap:12px; }
+#userRoleBuildUltraRoute .rb-detail { scroll-margin-top:78px; }
+#userRoleBuildUltraRoute .rb-account small { color:#d4b7ff; }
+.rb-priorities { container-type:inline-size; border-top:1px solid var(--rb-line); }
+.rb-priority-bar { padding:14px 0; background:#0b1017; }
+@media (min-width:760px) and (min-height:540px) {
+  .rb-priority-bar { position:sticky; top:68px; z-index:2; }
+  .rb-priority-scale input { scroll-margin-top:190px; }
+}
+.rb-priority-controls,.rb-priority-group header,.rb-priority-summary {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;
+}
+.rb-priority-controls h3,.rb-priority-group h3 { margin:0; font-size:14px; }
+.rb-priority-controls p,.rb-priority-status,.rb-priority-group small,.rb-priority-rule,.rb-priority-base {
+  margin:5px 0 0; color:var(--rb-muted); font-size:12px; line-height:1.6;
+}
+.rb-priority-controls > div:last-child { display:flex; flex-wrap:wrap; gap:8px; }
+.rb-priority-controls button:disabled { cursor:not-allowed; }
+.rb-priority-status { color:#d2bcf7; margin:4px 0 0; overflow-wrap:anywhere; }
+.rb-priority-status.is-pending { color:#f5cf9c; }
+.rb-priority-file { margin:14px 0 0; color:var(--rb-muted); font-size:12px; overflow-wrap:anywhere; user-select:text; }
+.rb-priority-groups { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; align-items:start; min-width:0; margin:0; padding:0; border:0; }
+.rb-priority-group { min-width:0; background:#101620; border:1px solid var(--rb-line); border-radius:10px; }
+.rb-priority-group header { padding:10px 12px; row-gap:3px; background:#171e2a; border-radius:10px 10px 0 0; }
+.rb-priority-base { flex-basis:100%; margin:0; }
+.rb-priority-base b { color:#dec9ff; font-weight:600; }
+.rb-priority-group small { margin:0; }
+.rb-priority-group h3 span { margin-left:6px; color:#cab3fb; font-size:12px; font-weight:500; }
+.rb-priority-row {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:38px;
+  padding:4px 12px; border-top:1px solid #222b38; color:#b1bdcd; font-size:12px;
+}
+.rb-priority-row:has(input:checked:not([value="0"])) { color:#f0e7ff; background:#9b66fe0d; }
+.rb-priority-row:hover,.rb-priority-row:focus-within { background:#1b2231; }
+.rb-priority-row:last-child { border-radius:0 0 10px 10px; }
+.rb-priority-scale { display:grid; grid-template-columns:repeat(6,1fr); gap:3px; width:60%; min-width:186px; max-width:274px; }
+.rb-priority-scale label { position:relative; cursor:pointer; }
+.rb-priority-scale input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.rb-priority-scale span {
+  display:grid; place-items:center; height:28px; border:1px solid transparent; border-radius:6px;
+  color:#98a6bc; font-weight:550; transition:background 140ms ease-out, color 140ms ease-out;
+}
+.rb-priority-scale label:hover span { background:#33274c; color:#ebdeff; }
+.rb-priority-scale input:checked + span { background:#6439af; color:#fff; border-color:#b68afa; font-weight:700; }
+.rb-priority-scale input[value="0"]:checked + span { background:#202938; color:#b6c0cf; border-color:#303b4d; }
+.rb-priority-scale input:focus-visible + span { outline:2px solid var(--rb-cyan); outline-offset:1px; }
+.rb-priority-summary { margin:0 0 18px; padding:12px 14px; color:#cbd6e6; background:#171627; border:1px solid #43375a; border-radius:9px; }
+.rb-priority-summary > div { flex:1 1 240px; display:grid; gap:7px; }
+.rb-priority-summary > div > div { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; }
+.rb-priority-summary strong { color:#a99fbf; font-weight:500; }
+.rb-priority-summary b { color:#d0acff; }
+@container (min-width:600px) and (max-width:695px) {
+  .rb-priority-groups { gap:12px; }
+  .rb-priority-row { padding-inline:8px; gap:4px; }
+  .rb-priority-scale { gap:2px; width:56%; min-width:160px; }
+}
+@container (width < 600px) {
+  .rb-priority-groups { grid-template-columns:minmax(0,1fr); gap:14px; }
+}
+@container (max-width:347px) {
+  .rb-priority-row { flex-direction:column; align-items:stretch; gap:4px; padding:8px 10px; }
+  .rb-priority-scale { width:100%; min-width:0; max-width:none; }
+}
 .rb-actions > .rb-section-heading { margin-top:0; }
 .rb-exclude { display:flex; align-items:center; flex-wrap:wrap; gap:8px; color:#d3e1f1; font-size:12px; }
 .rb-exclude input { accent-color:#397de4; width:15px; height:15px; }
@@ -2188,7 +2288,9 @@ body:not(.user-mode) .topbar { position:sticky; top:0; z-index:40; background:rg
 .rb-item-score { display:flex; align-items:center; flex:none; gap:10px; font-variant-numeric:tabular-nums; }
 .rb-item-score strong { color:var(--rb-orange); font-size:20px; }
 .rb-item-score small { margin-left:3px; color:var(--rb-muted); font-size:10px; }
-.rb-item-breakdown { margin:7px 0 0; color:var(--rb-muted); font-size:11px; }
+.rb-gear-score-parts { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 16px; margin:7px 0 0; color:var(--rb-muted); font-size:12px; line-height:1.5; }
+.rb-sub-breakdown { display:inline-flex; align-items:baseline; flex-wrap:wrap; gap:3px 9px; }
+.rb-sub-breakdown b { color:#b4daf4; font-weight:550; }
 .rb-scoring-help { margin-top:23px; padding-top:14px; border-top:1px solid var(--rb-line); color:var(--rb-muted); font-size:12px; line-height:1.7; }
 .rb-scoring-help summary { color:#b8cce3; cursor:pointer; }
 .rb-scoring-help p { max-width:80ch; }
@@ -2232,6 +2334,7 @@ body:not(.user-mode) .topbar { position:sticky; top:0; z-index:40; background:rg
   .rb-header h1 { font-size:20px; }
   .rb-workspace .rb-tabs { width:auto; }
   .rb-workspace .rb-tabs button { padding:8px 12px; font-size:12px; }
+  #userRoleBuildUltraRoute .rb-tabs button { flex:auto; padding-inline:7px; }
   .rb-toolbar { flex-wrap:wrap; }
   .rb-search { flex-basis:100%; }
   .rb-toolbar > button { flex:1; }

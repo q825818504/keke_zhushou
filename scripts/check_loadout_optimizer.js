@@ -33,10 +33,15 @@ const selectedItems=result.modules.map(position=>snapshot.items.find(item=>item.
 const selectedCounts=new Map();
 for(const item of selectedItems){const id=engine.definitions.find(shape=>JSON.stringify(shape.cells)===JSON.stringify(item.cells)).id;selectedCounts.set(id,(selectedCounts.get(id)||0)+1);}
 for(const requirement of requirements)assert((selectedCounts.get(requirement.shape_id)||0)>=requirement.count,`required set shape ${requirement.shape_id} must be present`);
-assert.equal(selectedItems.filter(item=>item.id.startsWith('high-h2-')).length,4,'score-first ranking beats the zero-score filler profile');
+assert.equal(selectedItems.filter(item=>item.id.startsWith('high-h2-')).length,4,'score-first ranking beats the base-weight filler profile');
 assert.equal(selectedItems.filter(item=>item.id.startsWith('weak-h4-')).length,0);
 assert.equal(result.total,result.tapeScore+result.driveScore);
 assert.equal(result.tapeScore,scorer.scoreItem(recommendedTape,cassette,cassetteInfo).score);
+const singlePriority = {...cassette, recommended_sub_affixes:[{name:'暴击率',priority:5}]};
+const singleResult = run(snapshot,{cassette:singlePriority});
+assert.equal(singleResult.tapeScore,25,'unselected main and four unselected substats get only base points');
+assert.equal(singleResult.driveScore,43.75,'a full board with just one P5 hit per piece must not score 100');
+assert.equal(singleResult.total,68.75);
 
 // Independent exhaustive profile oracle: score every stock count and retain only legal layouts.
 const drives=snapshot.items.filter(item=>item.category==='drive');
