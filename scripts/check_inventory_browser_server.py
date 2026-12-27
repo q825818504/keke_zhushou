@@ -19,7 +19,9 @@ with tempfile.TemporaryDirectory() as tmp:
     bundle=Path(tmp)/'test-components';bundle.mkdir()
     payload=b'inert UI fixture'
     (bundle/'fixture.dat').write_bytes(payload)
-    identity={'layout':'test','core_version':'test','roles':{},'deployment':['fixture.dat'],
+    # The only file in this fake installation is the inert fixture itself.
+    # Record its role so the UI can distinguish missing from unknown on removal.
+    identity={'layout':'test','core_version':'test','roles':{'host':'fixture.dat'},'deployment':['fixture.dat'],
               'files':{'fixture.dat':hashlib.sha256(payload).hexdigest()}}
     components=ComponentManager(Path(tmp)/'components',bundle=bundle,identity=identity,
                                 process_reader=lambda:[],pipe_reader=lambda:[])

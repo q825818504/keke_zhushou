@@ -243,5 +243,10 @@ window.KekeInventory = (() => {
     };
   }
   function render() { paint(); refresh(); }
-  return {openAccount(value,source='auto'){deletePending=null;noteDraft=null;uidDraft=null;viewedAccount=value;selectedSource=source;page=0;query='';},currentAccount(){return viewedAccount || status?.config?.account || '';},render,renderPreview:paint};
+  function renderPreview(example) {
+    if (!document.body.classList.contains('guide-demo')) return;
+    ({status, snapshot, ocrBatch, viewedAccount, selectedSource, deletePending} = example);
+    paint();
+  }
+  return {openAccount(value,source='auto'){deletePending=null;noteDraft=null;uidDraft=null;viewedAccount=value;selectedSource=source;page=0;query='';},currentAccount(){return viewedAccount || status?.config?.account || '';},render,renderPreview};
 })();

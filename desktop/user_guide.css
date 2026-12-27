@@ -16,6 +16,9 @@ html[data-guide-required] body:not(:has(#userGuideDialog[open])) .app-shell { vi
   --guide-shade: rgba(23, 19, 45, .56);
 }
 #userGuideDialog::backdrop { background: transparent; }
+#userGuideDialog, #userGuideDialog :is(.guide-spot, .guide-card, .guide-copy, progress, iframe) {
+  transition-property: none !important;
+}
 #userGuideDialog iframe {
   position: absolute;
   inset: 0;
@@ -56,7 +59,6 @@ html[data-guide-required] body:not(:has(#userGuideDialog[open])) .app-shell { vi
   border-radius: var(--desktop-panel-radius);
   box-shadow: 0 14px 50px rgba(18, 10, 59, .22);
 }
-.guide-card { width: min(392px, 100% - 28px); }
 .guide-card::before {
   position: absolute;
   content: "";
@@ -73,13 +75,12 @@ html[data-guide-required] body:not(:has(#userGuideDialog[open])) .app-shell { vi
 #userGuideDialog :is(h2,p) { margin: 0; }
 #userGuideDialog h2 { font-size: 20px; font-weight: 680; line-height: 1.4; }
 .guide-card header { color: var(--desktop-accent-strong); font-size: 13px; font-weight: 650; }
-.guide-label::before { content: "操作演示  /  "; white-space: pre; font-weight: 500; }
 .guide-count { margin-left: auto; color: var(--desktop-muted); font-weight: 500; }
 .guide-card progress {
   display: block;
   width: 100%;
   height: 4px;
-  margin: 12px 0 18px;
+  margin: 10px 0 14px;
   border: 0;
   border-radius: 4px;
   overflow: hidden;
@@ -87,23 +88,122 @@ html[data-guide-required] body:not(:has(#userGuideDialog[open])) .app-shell { vi
 }
 .guide-card progress::-webkit-progress-bar { background: var(--desktop-accent-soft); }
 .guide-card progress::-webkit-progress-value { background: var(--desktop-accent); }
+.guide-card {
+  display: flex;
+  flex-direction: column;
+  width: min(420px, 100% - 24px);
+  max-height: min(calc(100vh - 24px), var(--max-guide-height, 100vh));
+  padding: 18px 20px;
+}
+.guide-card > :not(.guide-copy) { flex: none; }
+.guide-demo-label {
+  padding: 3px 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  background: var(--desktop-accent-soft);
+  color: var(--desktop-accent-strong);
+}
+.guide-copy {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--desktop-control-line) transparent;
+}
 #userGuideDialog .guide-copy p {
   margin-top: 10px;
   color: var(--desktop-ink-secondary);
   font-size: 14px;
-  line-height: 1.75;
+  line-height: 1.65;
 }
-#userGuideDialog .guide-copy .guide-hint {
-  padding-left: 10px;
-  color: #5a526b;
-  border-left: 3px solid #d6ceff;
+.guide-copy strong { color: var(--desktop-accent-strong); font-weight: 650; }
+#userGuideDialog .guide-copy .guide-instruction { margin: 5px 0 12px; font-size: 12px; color: #665f77; }
+.guide-points { display: grid; gap: 4px; }
+.guide-point {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 22px minmax(0,1fr) 14px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  text-align: left;
+  color: var(--desktop-ink-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  line-height: 1.55;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background-color 140ms, border-color 140ms;
+}
+.guide-point b {
+  display: grid;
+  place-items: center;
+  height: 22px;
+  font-size: 12px;
+  border-radius: 50%;
+  color: var(--desktop-accent-strong);
+  background: var(--desktop-accent-soft);
+}
+.guide-point svg { width: 14px; height: 14px; stroke: #766e87; stroke-width: 1.8; fill: none; }
+.guide-point.is-current { color: var(--desktop-ink); border-color: #d7ceff; background: #f5f3ff; }
+.guide-point.is-current b { color: #fff; background: var(--desktop-accent-strong); }
+.guide-point.is-caution b { color: #8c4015; background: #ffebd6; }
+.guide-point.is-current.is-caution { background: #fff9f2; border-color: #f1d5b6; }
+.guide-point:hover { border-color: #b4a6ff; background: var(--desktop-accent-soft); }
+#userGuideDialog :is(.guide-point, .guide-return, .guide-chapters button, .guide-results button):focus-visible { outline-offset: -2px; }
+.guide-detail-nav {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin: 0 0 6px;
+  color:var(--desktop-muted);
+  font-size:12px;
+}
+.guide-detail-nav .guide-return { margin-right:auto; }
+.guide-detail-nav button {
+  padding: 3px 4px;
+  color: var(--desktop-accent-strong);
+  background: transparent;
+  border: 0;
+  cursor:pointer;
   font-size: 13px;
+  font-weight: 600;
 }
-#userGuideDialog .guide-error { margin-top: 12px; color: #a82b38; }
-#userGuideDialog footer { margin-top: 20px; }
+.guide-detail-nav button:disabled { opacity:.42; cursor:default; }
+.guide-detail-nav button:hover:not(:disabled) { text-decoration: underline; }
+#userGuideDialog .guide-copy .guide-hint, #userGuideDialog .guide-response {
+  color: #504664;
+  background: #f6f4fc;
+  font-size:13px;
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+#userGuideDialog .guide-copy .guide-hint.is-caution, #userGuideDialog .guide-response[data-correct="false"] {
+  color: #813b0f;
+  background: #fff3e5;
+}
+.guide-options { display:flex; margin-top:14px; gap:10px; }
+.guide-options button {
+  flex:1;
+  padding:10px;
+  font-size:14px;
+  cursor:pointer;
+  color:var(--desktop-accent-strong);
+  border:1px solid var(--desktop-control-line);
+  background: var(--desktop-panel);
+  border-radius:9px;
+}
+.guide-options button:hover, .guide-options button[aria-pressed="true"] {
+  border-color:var(--desktop-accent);
+  background:var(--desktop-accent-soft);
+}
+#userGuideDialog .guide-response[data-correct="true"] { background:#e9f8f0; color:#12623c; }
+#userGuideDialog :is(.guide-error, .guide-example-error) { margin-top: 10px; color: #932937; font-size:13px; }
+#userGuideDialog footer { margin-top: 15px; }
 #userGuideDialog footer button, #userGuideDialog .guide-close {
   min-height: 38px;
-  padding: 8px 15px;
+  padding: 8px 13px;
   border: 1px solid var(--desktop-line);
   border-radius: var(--desktop-control-radius);
   font-size: 14px;
@@ -112,7 +212,8 @@ html[data-guide-required] body:not(:has(#userGuideDialog[open])) .app-shell { vi
   background: var(--desktop-panel);
   cursor: pointer;
 }
-#userGuideDialog footer .guide-menu { border: 0; padding-inline: 6px; color: var(--desktop-accent-strong); }
+#userGuideDialog footer :is(.guide-menu, .guide-walk, .guide-practice) { border: 0; padding-inline: 6px; color: var(--desktop-accent-strong); }
+#userGuideDialog footer .guide-walk { background:var(--desktop-accent-soft); padding-inline:10px; }
 #userGuideDialog .guide-back, .guide-index .guide-primary { margin-left: auto; }
 #userGuideDialog .guide-close {
   min-height: 30px;
@@ -135,38 +236,88 @@ html[data-guide-required] body:not(:has(#userGuideDialog[open])) .app-shell { vi
   transform: translate(-50%, -50%);
   box-shadow: 0 14px 50px rgba(18, 10, 59, .22), 0 0 0 100vmax var(--guide-shade);
 }
-.guide-index { width: min(746px, 100% - 32px); max-height: calc(100% - 32px); overflow: auto; padding: 26px; }
-.guide-index img { width: 50px; height: 50px; border-radius: 12px; }
-.guide-index :is(p,footer) { color: var(--desktop-muted); font-size: 13px; line-height: 1.6; }
-.guide-index .guide-close { margin-left: auto; align-self: flex-start; }
-.guide-chapters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin-top: 20px; }
-.guide-chapters button {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  padding: 11px 14px;
-  border: 1px solid var(--desktop-line);
-  border-radius: 12px;
-  background: #fff;
-  color: var(--desktop-ink);
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
+.guide-index {
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+  width:min(798px, 100% - 32px);
+  max-height:calc(100% - 36px);
+  padding:24px;
 }
-.guide-chapters button:hover { border-color: #c8befe; background: #f6f4ff; }
-.guide-chapters svg { width: 22px; height: 22px; color: var(--desktop-accent-strong); fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
-.guide-chapters small { display: block; margin-top: 3px; font-size: 12px; color: var(--desktop-muted); }
+.guide-index img { width:48px; height:48px; border-radius:12px; }
+.guide-index :is(p,footer) { color:var(--desktop-muted); font-size:13px; line-height:1.55; }
+.guide-index .guide-close { margin-left:auto; align-self:flex-start; }
+#userGuideDialog .guide-index footer { margin:0; }
+.guide-search { position:relative; display:block; }
+.guide-search svg {
+  pointer-events:none;
+  position:absolute;
+  width:19px;
+  height:19px;
+  top:12px;
+  left:14px;
+  fill:none;
+  stroke:var(--desktop-muted);
+  stroke-width:1.7;
+  stroke-linecap:round;
+}
+#userGuideDialog #guideSearch { width:100%; padding:9px 12px 9px 42px; font-size:14px; background:#faf9ff; }
+.guide-list { min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.guide-chapters { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:9px 14px; }
+.guide-chapters button, .guide-results button {
+  display:flex;
+  align-items:center;
+  gap:11px;
+  padding:12px;
+  border:1px solid var(--desktop-line);
+  border-radius:12px;
+  background:var(--desktop-panel);
+  color:var(--desktop-ink);
+  font-size:14px;
+  text-align:left;
+  cursor:pointer;
+  transition:background-color 140ms,border-color 140ms;
+}
+.guide-chapters button:hover, .guide-results button:hover { border-color:#c8befe; background:#f6f4ff; }
+.guide-chapters svg { flex:none; width:21px; height:21px; color:var(--desktop-accent-strong); fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
+.guide-chapters small, .guide-chapters em, .guide-results span {
+  display:block;
+  margin-top:4px;
+  font-size:12px;
+  line-height:1.45;
+  color:#665e73;
+}
+.guide-chapters em { flex:none; margin:0 0 0 auto; font-style:normal; }
+.guide-results { display:grid; gap:8px; min-height:120px; align-content:start; }
+.guide-results button { display:grid; grid-template-columns:1fr auto; gap:3px 12px; }
+.guide-results small { grid-column:2; grid-row:1; color:var(--desktop-accent-strong); font-size:12px; }
+.guide-results span { grid-column:1/-1; font-size:13px; }
+.guide-results p { padding-block:16px; }
 @media (max-width: 660px) {
-  .guide-chapters { grid-template-columns: 1fr; }
-  .guide-card, .guide-index { padding: 16px; }
+  .guide-chapters { grid-template-columns:1fr; }
+  .guide-index { padding:16px; }
 }
-@media (max-height: 640px) {
-  .guide-card { width: min(444px, 100% - 28px); padding: 14px 18px; }
-  .guide-card progress { margin: 6px 0 10px; }
-  #userGuideDialog .guide-copy p { margin-top: 6px; line-height: 1.55; }
-  #userGuideDialog footer { margin-top: 12px; }
+@media (max-height: 775px), (max-width: 870px) {
+  .guide-card { width:min(462px, 100% - 24px); padding:13px 16px; }
+  #userGuideDialog h2 { font-size:18px; }
+  #userGuideDialog .guide-copy p { margin-top:6px; line-height:1.55; }
+  #userGuideDialog .guide-copy .guide-instruction { margin:3px 0 6px; }
+  .guide-card progress { margin:6px 0 8px; }
+  .guide-point { padding:5px 7px; font-size:13px; }
+  .guide-points { gap:2px; }
+  #userGuideDialog footer { margin-top:10px; }
+  .guide-index { padding:16px 20px; gap:10px; }
+  .guide-chapters button { padding:9px 10px; }
+  .guide-chapters { gap:6px 10px; }
 }
-@media (max-height: 480px) {
-  .guide-card { max-height: calc(100vh - 28px); overflow: auto; }
-  .guide-card::before { display: none; }
+@media (max-height: 575px) {
+  .guide-card { width:min(510px, 100% - 24px); padding-block:10px; }
+  #userGuideDialog footer { margin-top:7px; }
+  .guide-point { padding-block:4px; }
+}
+@media (max-width: 440px) {
+  .guide-card { padding-inline:12px; }
+  #userGuideDialog footer { gap:5px; }
+  #userGuideDialog footer button { padding-inline:8px; font-size:13px; }
+  #userGuideDialog footer .guide-primary { min-width:66px; }
 }

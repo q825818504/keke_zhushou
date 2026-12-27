@@ -147,6 +147,36 @@ body.desktop-mode {
 }
 .desktop-mode .desktop-sidebar .user-primary-nav-item.is-active:hover { background: #40309f; }
 .desktop-mode[inert] :is(.user-primary-nav-item, .user-tab) { transition: none; }
+.desktop-mode.guide-demo :is(.topbar, .user-library-detail, .rb-priority-bar, .user-tab-nav) { position: static; }
+/* A static demonstration must not inherit the app's motion preferences while
+   a new example is being measured. Keep its layout stable on each frame. */
+.desktop-mode.guide-demo *,
+.desktop-mode.guide-demo *::before, .desktop-mode.guide-demo *::after {
+  transition-property: none !important;
+  animation: none !important;
+}
+.desktop-mode.guide-demo :is(.bm-filter-dialog, #diagnosticsDialog) {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  margin: auto;
+  box-shadow: 0 0 0 100vmax rgba(25,24,37,.4);
+}
+.desktop-mode.guide-demo .bm-filter-dialog fieldset { margin-bottom: 10px; padding-bottom: 10px; }
+.desktop-mode.guide-demo .bm-filter-body { margin-top: 12px; }
+.desktop-mode.guide-demo .guide-critical-stats { display:inline-flex; gap:8px; }
+.desktop-mode.guide-demo .guide-edit { display:grid; justify-items:start; gap:8px; }
+.desktop-mode.guide-demo .guide-edit label { width:100%; }
+.desktop-mode.guide-demo .guide-edit textarea { min-height:0; height:146px; padding:6px 9px; font-size:13px; line-height:18px; }
+.desktop-mode.guide-demo .guide-weight { border-radius:6px; outline:2px solid #ccbaff; }
+@media (max-height: 640px) {
+  .desktop-mode.guide-demo #diagnosticsDialog { inset: 20px 0 auto; }
+}
+@media (max-height: 780px) {
+  .desktop-mode.guide-demo .bm-filter-dialog { padding: 16px 20px; max-height: calc(100vh - 24px); }
+  .desktop-mode.guide-demo .bm-filter-body { max-height: calc(100vh - 219px); }
+  .desktop-mode.guide-demo .rb-board-section .rb-board { width: clamp(124px, calc(100vh - 408px), 214px); }
+}
 .desktop-mode .desktop-sidebar .user-nav-badge { display: none; }
 .desktop-mode .desktop-sidebar-foot {
   margin-top: auto;

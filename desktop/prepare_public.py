@@ -48,7 +48,7 @@ def prepare_public(app_version='1.0',app_revision=0) -> Path:
     (OUTPUT / "styles.css").write_bytes((ROOT / "styles.css").read_bytes())
     (OUTPUT / "desktop.css").write_bytes((ROOT / "desktop/desktop.css").read_bytes())
     (OUTPUT / "desktop.js").write_bytes((ROOT / "desktop/user_chrome.js").read_bytes())
-    for asset in ("user_guide.js", "guide_preview.js", "user_guide.css"):
+    for asset in ("guide_lessons.js", "user_guide.js", "guide_preview.js", "user_guide.css"):
         shutil.copyfile(ROOT / "desktop" / asset, OUTPUT / asset)
     shutil.copyfile(ROOT/'desktop/assets/mint-avatar.png',OUTPUT/'mint-avatar.png')
     notes=ROOT/'desktop/releases/user'/('v'+app_version+'.md')
@@ -106,13 +106,14 @@ def prepare_public(app_version='1.0',app_revision=0) -> Path:
         '<strong id="activeBreadcrumb">自动配队</strong></div></header>' +
         str(view) + '</main></div>' + str(toast) + scripts
     )
-    html = (head + '<link rel="stylesheet" href="user_guide.css"><script src="user_guide.js"></script>'
+    html = (head + '<link rel="stylesheet" href="user_guide.css"><script src="guide_lessons.js"></script>'
+            '<script src="user_guide.js"></script>'
             '<script src="desktop.js"></script></head><body class="desktop-mode user-mode">'
             + content + '</body></html>')
     (OUTPUT / "index.html").write_text(html, encoding="utf-8")
     # Same views, own JS state. No desktop startup, service calls or user input in the demo.
     preview = (head + """<meta http-equiv="Content-Security-Policy" content="connect-src 'none'">"""
-               '</head><body class="desktop-mode user-mode" inert>' + content
+               '</head><body class="desktop-mode user-mode guide-demo" inert>' + content
                + '<script src="guide_preview.js"></script></body></html>')
     (OUTPUT / "guide-preview.html").write_text(preview, encoding="utf-8")
     # Only local images actually referenced by the public bundles enter the release.

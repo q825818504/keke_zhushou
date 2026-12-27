@@ -19,7 +19,10 @@ window.KekeRoleBuild = (() => {
     return Number.isFinite(date.getTime())?date.toLocaleString('zh-CN',{hour12:false}):String(value);
   }
   const locksKey=()=>`keke-plus-role-locks:${encodeURIComponent(accountKey())}`;
-  function roleLocks(){try{const value=JSON.parse(localStorage.getItem(locksKey())||'[]');return new Set(Array.isArray(value)?value.map(String):[]);}catch{return new Set();}}
+  function roleLocks(){
+    if(snapshot?.previewLocks && document.body.classList.contains('guide-demo'))return new Set(snapshot.previewLocks);
+    try{const value=JSON.parse(localStorage.getItem(locksKey())||'[]');return new Set(Array.isArray(value)?value.map(String):[]);}catch{return new Set();}
+  }
   function toggleRoleLock(role){
     try{
       const locks=roleLocks();if(locks.has(role.id))locks.delete(role.id);else locks.add(role.id);
@@ -496,10 +499,12 @@ window.KekeRoleBuild = (() => {
   });
   window.addEventListener?.("keke-inventory-synced", () => { nativeReadBusy=false;if (!root()?.hidden) load(); });
   return {
-    renderPreview(edition, sample) {
+    renderPreview(edition, example) {
+      if (!document.body.classList.contains('guide-demo')) return;
       ultra = edition === 'ultra';
-      tab = ultra ? 'priorities' : 'calculate';
-      snapshot = sample;
+      ({tab, snapshot, proposal, operationPreview, job, selectedRoleId, calculating, actionMessage} = example);
+      drafts.clear();
+      if (example.draft) drafts.set(draftKey(selectedRoleId), example.draft);
       paint();
     },
     render(edition = 'plus') {

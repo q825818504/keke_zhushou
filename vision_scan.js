@@ -246,7 +246,7 @@ window.KekeVision = (() => {
       <section class="inventory-browser"><div class="inventory-browser-head"><h2>扫描结果</h2><button class="ghost-button" data-vision="retry" ${running || !batch || !images.some(x=>x.error)?'disabled':''}>${pending.length?'继续识别 / 重试':'重试失败图片'}</button></div><div class="inventory-state-list inventory-result-states">${stateBadge('已识别 '+recordCount+' 件',recordCount?'success':'info')}${failureCount?stateBadge(failureCount+' 张识别失败','error'):stateBadge('没有识别失败','success')}${pendingCount?stateBadge(pendingCount+' 张待识别','warning'):''}</div>
       <div class="inventory-actions"><button class="ghost-button" data-vision="backpack" ${batch?'':'disabled'}>查看背包结果</button><button class="ghost-button" data-vision="export" ${batch&&!running?'':'disabled'}>导出识别批次</button></div>
       ${batch?`<p class="inventory-hint">${esc(batch.account)} · ${esc(batch.saved_at)} · ${stateBadge(batch.complete?'当前列表采集与识别完成':'部分观测；未识别内容保持未知',batch.complete?'success':'warning')}</p>${batch.storage?`<label class="inventory-hint">本批次截图文件夹<input class="vision-storage-path" aria-label="本批次截图文件夹" readonly value="${esc(batch.storage.images_directory)}"></label><button class="ghost-button" data-vision="open-folder" ${status?.job.capture_running?'disabled':''}>打开截图文件夹</button>`:''}${batch.capture_error?statusNotice('采集未完成：'+batch.capture_error+'。已保存图片可继续识别。','warning'):''}`:''}
-      ${running?'<p class="inventory-hint">采集期间仅更新进度；结束后可查看完整图片与识别诊断。</p>':''}<details class="inventory-metadata"><summary>图片、原文与识别诊断（${images.length}张）</summary>${images.slice(page*50,(page+1)*50).map(image=>`<details class="inventory-record"><summary>${esc(image.file)} · ${stateBadge(image.pending?'等待处理':image.error || '已识别',image.pending?'warning':image.error?'error':'success')}${image.role?.role_name?' · 角色 '+esc(image.role.role_name):''}</summary><img class="vision-evidence" loading="lazy" alt="本机识别原图" src="/vision/image?account=${encodeURIComponent(batch.account)}&id=${batch.id}&name=${encodeURIComponent(image.file)}"><pre>${esc(JSON.stringify({role:image.role,state_candidate:image.state_candidate,lines:image.lines,error:image.error},null,2))}</pre></details>`).join('')}</details>
+      ${running?'<p class="inventory-hint">采集期间仅更新进度；结束后可查看完整图片与识别诊断。</p>':''}<details class="inventory-metadata"><summary>图片、原文与识别诊断（${images.length}张）</summary>${images.slice(page*50,(page+1)*50).map(image=>`<details class="inventory-record"><summary>${esc(image.file)} · ${stateBadge(image.pending?'等待处理':image.error || '已识别',image.pending?'warning':image.error?'error':'success')}${image.role?.role_name?' · 角色 '+esc(image.role.role_name):''}</summary>${document.body.classList.contains('guide-demo')?'<p>示例位置 · 实际扫描后这里会展示本机原图。</p>':`<img class="vision-evidence" loading="lazy" alt="本机识别原图" src="/vision/image?account=${encodeURIComponent(batch.account)}&id=${batch.id}&name=${encodeURIComponent(image.file)}">`}<pre>${esc(JSON.stringify({role:image.role,state_candidate:image.state_candidate,lines:image.lines,error:image.error},null,2))}</pre></details>`).join('')}</details>
       <div class="inventory-pagination"><button class="ghost-button" data-vision="previous" ${page===0?'disabled':''}>上一页</button><span>${page+1} / ${pages} · 每页50张</span><button class="ghost-button" data-vision="next" ${page+1>=pages?'disabled':''}>下一页</button></div></section>
       <details class="inventory-browser"><summary>历史扫描与失败图片重试</summary><div class="inventory-actions"><button class="ghost-button" data-vision="history" ${running?'disabled':''}>查看此账号历史</button>${history.map(item=>`<button class="ghost-button" data-vision="load" data-id="${item.id}">${esc(item.saved_at)} · ${esc(methods[item.mode] || item.mode)}</button>`).join('') || '<p>暂无历史批次</p>'}</div></details>`;
   }
@@ -378,9 +378,11 @@ window.KekeVision = (() => {
   return {openAccount(value,options={}){account=value || '默认账号';accountPinned=true;mode=options.method || 'native';requestedBatch=options.batchId || null;batch=null;nativeUidDraft=null;page=0;message='';selectedFiles=[];selectedFileInputs={};},
     startNativeRead,
     isRiskModeEnabled,syncRiskState,
-    renderPreview(method){
-      mode=method;nativeStatus={job:{},live_uid_check_available:true};
-      status={job:{message:'等待开始'}};paint();
+    renderPreview(example){
+      if (!document.body.classList.contains('guide-demo')) return;
+      ({mode, nativeStatus, status, account, uidDraft, countDraft, batch, history, directoryDraft, directoryChoices} = example);
+      riskAcknowledged = riskEnabled = example.riskEnabled;
+      paint();
     },
     render(){paint();refresh().then(showRiskNotice);}};
 })();

@@ -131,6 +131,12 @@ const root = path.resolve(__dirname, '..');
     assert.deepEqual(calls.at(-1),['/inventory/components/remove',{game_directory:first},'test']);
     assert.equal(await result.getByText(/游戏目录 d3d12.dll · 未部署/).count(),1);
     assert.equal(await panel.locator('#nativeRiskMode').isChecked(),false);
+    replies.push({...detected,host:{state:'unknown',managed:false},
+      message:'已处理助手登记的文件。未核实为助手新增，已保留。请核对文件来源。'});
+    await remove.click();
+    await result.getByText(/未核实为助手新增，已保留/).waitFor();
+    assert.equal(await result.getByText(/已移除助手/).count(),0);
+    assert.equal(await panel.locator('#nativeRiskMode').isChecked(),false);
     await field.fill(second);
     assert.equal(await result.isHidden(),true);
     assert.equal(replies.length,0);

@@ -114,7 +114,7 @@ window.KekeInventoryManagement = (() => {
       document.body.append(dialog);dialog.showModal();dialog.querySelector('[data-cancel]').focus();
     });
   }
-  function openFilters() {
+  function openFilters(preview = false) {
     const draft=structuredClone(filters), dialog=document.createElement('dialog');
     dialog.className='inventory-risk-dialog bm-filter-dialog';dialog.setAttribute('aria-label','背包筛选与批量选择');
     // Game filter screenshots are authoritative for cassette affixes; the encyclopedia's
@@ -144,7 +144,9 @@ window.KekeInventoryManagement = (() => {
       const apply=choose=>{filters=structuredClone(draft);if(choose)selected=new Set(filteredRows().map(x=>x.instance_id));else selected=new Set([...selected].filter(id=>filteredRows().some(x=>x.instance_id===id)));dialog.close();paint();};
       dialog.querySelector('[data-apply]').onclick=()=>apply(false);dialog.querySelector('[data-select]').onclick=()=>apply(true);update();
     };
-    dialog.addEventListener('close',()=>dialog.remove(),{once:true});render();document.body.append(dialog);dialog.showModal();
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});render();document.body.append(dialog);
+    if (preview) dialog.open = true;
+    else dialog.showModal();
   }
   function formatSaved(value) {
     if (!value) return '';
@@ -396,5 +398,13 @@ window.KekeInventoryManagement = (() => {
     }
   }
   function render() { bind(); paint(); loadData(); }
-  return {render, renderPreview: paint};
+  function renderPreview(example) {
+    if (!document.body.classList.contains('guide-demo')) return;
+    ({account, status, snapshot, category} = example);
+    selected = new Set(example.selection);
+    filters = {...emptyFilters(), ...example.filters};
+    paint();
+    if (example.showFilters) openFilters(true);
+  }
+  return {render, renderPreview};
 })();

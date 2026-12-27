@@ -51,7 +51,10 @@ server.serve_forever()
     assert.equal(await progress(),1);
     assert.equal(await guide.locator('.guide-menu:visible,.guide-close:visible,.guide-index:visible').count(),0);
     assert.equal(await page.locator('#releaseNotesDialog[open]').count(),0);
-    await page.keyboard.press('Escape');
+    for (let i=0; i<4; i++) {
+      await page.keyboard.press('Escape');
+      await page.mouse.click(2,2);
+    }
     await page.keyboard.press('Control+9');
     await page.mouse.click(920,660);
     assert.equal(await progress(),1);
@@ -76,7 +79,7 @@ server.serve_forever()
         const inside = rect => rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
         return {
           route:doc.querySelector('[data-user-route-panel]:not([hidden])').dataset.userRoutePanel,
-          sidebar:box.left < doc.querySelector('.desktop-sidebar').getBoundingClientRect().right,
+          fallback:!!document.querySelector('.guide-example-error:not([hidden])'),
           inside:inside(box) && inside(card),
           separate:box.bottom<=card.top || box.top>=card.bottom || box.right<=card.left || box.left>=card.right,
           risk:!!doc.querySelector('#nativeRiskDialog'),
@@ -85,7 +88,7 @@ server.serve_forever()
       });
       const step = 'step ' + n + ' ' + JSON.stringify(state);
       assert(state.inside && state.separate && !state.risk && state.modal===1, step);
-      if (n>1 && n<total-1) assert(!state.sidebar,'Missing control, fell back to sidebar at '+step);
+      assert(!state.fallback,'Missing control, fell back to sidebar at '+step);
       routes.add(state.route);
     }
     for (let i=1; i<=total; i++) {

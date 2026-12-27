@@ -280,7 +280,7 @@ window.KekeRoleBuildStandard = (() => {
     const chosen=tab==='calculate'?proposal:saved?.valid?saved:null;
     const preview=operationPreview;
     const operationStatus=job?`<div class="rb-operation-status" role="status">${esc(job.message)}${job.completed?` · 已执行 ${esc(job.completed)} 个操作`:''}${job.running?'<button type="button" class="rb-button" data-build-cancel>停止后续输入</button>':''}${job.error?`<p>${esc(job.error)}</p>`:''}</div>`:'';
-    const aliasControl=tab==='game'?`<label class="rb-alias-field">游戏内角色名（可选）<input type="text" maxlength="40" data-role-alias value="${esc(localStorage.getItem(`keke-role-alias:${role.id}`)||'')}" placeholder="OCR 名称不同于图鉴时填写"></label>`:'';
+    const aliasControl=tab==='game'?`<label class="rb-alias-field">游戏内角色名（可选）<input type="text" maxlength="40" data-role-alias value="${esc(document.body.classList.contains("guide-demo") ? "" : localStorage.getItem(`keke-role-alias:${role.id}`)||'')}" placeholder="OCR 名称不同于图鉴时填写"></label>`:'';
     return `<section class="rb-actions"><div class="rb-section-heading"><h3>${tab==='calculate'?'毕业配装计算':'保存方案与游戏内装配'}</h3></div>${tab==='calculate'?`<label class="rb-exclude"><input type="checkbox" data-build-exclude ${excludeOthers?'checked':''} ${disabled?'disabled':''}>不使用其他角色已装备的驱动与空幕<span>未确认装备归属的条目仍会进入候选</span></label><div class="rb-action-buttons"><button type="button" class="rb-button rb-button-primary" data-build-calculate ${disabled||!snapshot?.ready?'disabled':''}>${calculating?'正在搜索合法搭配…':'计算毕业配装'}</button>${calculating?'<button type="button" class="rb-button" data-build-stop>停止计算</button>':''}<button type="button" class="rb-button" data-build-save ${disabled||!proposal?'disabled':''}>保存该角色方案</button></div>`:`<div class="rb-action-buttons"><button type="button" class="rb-button rb-button-primary" data-build-equip ${disabled||!saved?.valid?'disabled':''}>自动装配已保存方案</button>${saved?`<button type="button" class="rb-button rb-delete-plan" data-build-delete aria-label="删除${esc(role.name)}的已保存方案" ${disabled?'disabled':''}>删除此方案</button>`:''}</div>${aliasControl}${!saved?'<p class="rb-muted">请先在计算配装中计算并保存该角色方案。</p>':!saved.valid?`<p class="rb-action-notice">${esc(saved.reason)}。请重新计算并保存。</p>`:''}`}${chosen?planView(role,chosen,tab==='game'):''}${preview?`<div class="rb-operation-preview"><h3>游戏内逐步装配确认</h3><p>将使用选中的离线快照筛选 ${preview.total} 件装备，再拖放到角色盘面。执行期间请保持异环在前台。</p><ol>${preview.items.map(item=>`<li>${esc(item.label)} · ${esc(item.name)}${item.shape?` · ${esc(item.shape)}`:''}</li>`).join('')}</ol><p class="rb-muted">自动操作开始前有 3 秒切回游戏；每次输入都会核对前台游戏窗口。相同属性的装备可能无法唯一定位，请执行前核对快照数据。</p><button class="rb-button rb-button-primary" type="button" data-build-execute ${disabled?'disabled':''}>确认并开始逐步装配</button><button class="rb-button" type="button" data-build-dismiss ${disabled?'disabled':''}>返回</button></div>`:''}${operationStatus}${actionMessage?`<p class="rb-action-notice" role="status">${esc(actionMessage)}</p>`:''}</section>`;
   }
 
@@ -482,7 +482,15 @@ window.KekeRoleBuildStandard = (() => {
   });
   window.addEventListener?.('keke-inventory-synced',()=>{if(!root()?.hidden){if(tab==='game'){refreshSavedView();paint();}else load(account,selectedSource);}});
   return {
-    renderPreview: paint,
+    renderPreview(example) {
+      if (!document.body.classList.contains('guide-demo')) return;
+      ({tab, snapshot, proposal, operationPreview, job, selectedRoleId, calculating, actionMessage} = example);
+      account = snapshot.account;
+      accountProfiles = example.profiles;
+      sourceOptions = example.sources;
+      selectedSource = example.source;
+      paint();
+    },
     render() { query='';tab='calculate';load(account,selectedSource); },
     refresh() { load(account,selectedSource); }
   };

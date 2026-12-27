@@ -13,11 +13,21 @@
 
 ## 新手引导和使用说明
 
-首次安装正式用户版后，点击高亮区域或「下一步」依次查看全部操作说明，最后点击「已阅读完毕」进入助手。中途退出会保留阅读进度。教程使用隔离的示例界面，不会修改背包、配装或代替用户确认 DLL 风险提示。日后可从左侧栏底部的「使用说明」按功能回看或从头演示，按 Esc 或点击关闭即可返回原页面。
+首次安装正式用户版后，点高亮区域或「下一步」逐页查看 40 页操作摘要，最后点击「已阅读完毕」进入助手。中途退出会保留阅读进度。首次阅读不能用 Esc、目录、连续按住回车或快捷键跳过。保存失败会保留在最后一页，可重试。确认成功后才会显示更新说明。
+
+12 章覆盖侧栏的 11 个功能入口及更新与帮助。点编号查看 102 个操作项的具体按钮、预期结果和常见错误。点「跟着做」进入本章的操作演练，共 12 组 49 步。点「练一下」可以查看 7 道练习题及解析。详情、演练和练习按需打开，不增加强制翻页数。演练使用禁止交互和联网的示例界面，不修改背包、配装或代替用户确认风险提示。
+
+再次使用时，从侧栏底部「使用说明」按章节回看、搜索按钮或输入问题，按 Enter 打开第一项。点「从头演示」可重看全程。回看时按 Esc 或点关闭即可回到原页面，原来的搜索和筛选状态会保留。
 
 是否需要阅读按 Windows 用户记录在 `%LOCALAPPDATA%\KekeAssistant\user-guide.json`。已完成的用户重新启动或升级、从旧版升级的用户均免于强制阅读。安装后尚未确认的用户在升级后仍需完成引导。WebView 只保存续读位置，丢失书签时从头开始，不影响已经保存的确认。独立预览版可手动打开教程。
 
-安装状态和服务端验证可运行 `.venv-ocr/Scripts/python.exe -B desktop/check_user_guide.py`。运行 `.venv-ocr/Scripts/python.exe -B desktop/prepare_public.py` 后，用 `node scripts/check_user_guide_browser.cjs` 检查逐步高亮、断点续读、确认失败重试和按章节回看。
+### 本机复测与离线手册
+
+在项目根目录用 `.venv-ocr/Scripts/python.exe -B scripts/verify_guide.py` 生成预览和报告。对照版本默认读取 `dist/windows/releases/v1.18/program/KekeAssistantApp/_internal/public`，其他位置可用 `--control-dir` 指定。仅检查新界面时先运行 `.venv-ocr/Scripts/python.exe -B desktop/prepare_public.py`，再运行 `node scripts/check_user_guide_browser.cjs`、`node scripts/check_guide_examples.cjs` 和 `node scripts/check_guide_workflows.cjs`。安装、升级和确认状态可单独运行 `.venv-ocr/Scripts/python.exe -B desktop/check_user_guide.py` 检查。
+
+同一套 100 题分别在原版和当前版本的独立浏览器会话中运行。每题检查顺序阅读、显式确认、重开、回看、答案要点和高亮位置。支持搜索的版本还会用关键词和完整问题分别打开至多前三项。自动化不能度量真人理解程度。题库用于开发回归，不随桌面用户版发布。
+
+输出位于 `artifacts/user-guide/`。离线包 `Keke-Guide-Preview.zip` 解压后打开 `preview.html` 体验首次引导，打开 `manual.html` 可搜索、打印或跳到具体示例。仅离线文件支持按链接定位示例。测试报告 `report.html` 与原始记录 `control.json`、`optimized.json` 单独保存在包外。已有两组完整结果时可用 `--reuse-sessions` 重做其他检查，报告生成器将校验题库、会话脚本和教程资源的哈希。
 
 ## 重建
 
