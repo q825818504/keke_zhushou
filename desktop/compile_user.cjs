@@ -52,7 +52,8 @@ while (queue.length) {
 }
 // The installed admin 1.1 serves this local module from its knowledge directory.
 // Bundle it into the trusted client code, never into downloadable JSON bindings.
-const teamMechanics = fs.readFileSync(path.join(root, 'data/knowledge/team_mechanics.js'), 'utf8');
+const teamMechanics = ['team_rotation.js','team_mechanics.js']
+  .map(file => fs.readFileSync(path.join(root,'data/knowledge',file),'utf8')).join('\n');
 const library = teamMechanics + '\n' + ast.body.filter(node => selected.has(node)).map(textOf).join('\n\n');
 const output = library
   // The initial route is the team builder. Keep the selection ready for the
@@ -74,7 +75,7 @@ if (process.argv[3] === '--ratings') {
     teamTemplateKnowledge.teams.map(team => {
       if (!userTeamEligibleMembers(team)) return null;
       const result = evaluator.analyze(team);
-      return result.valid ? [team.id,result.priority,result.quality] : null;
+      return result.valid && !result.missingRequirements.length ? [team.id,result.priority,result.quality] : null;
     });`,context);
   process.stdout.write(JSON.stringify(ranks));
 } else console.log('User-only JavaScript: ' + selected.size + ' declarations; admin functions excluded.');

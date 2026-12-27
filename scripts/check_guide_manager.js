@@ -54,5 +54,16 @@ const plan = sandbox.userTeamCollectPlans(names[0]).find(p => p.id === custom.id
 assert.ok(plan, "saved custom guide is available to the user solver");
 current.save({ ...custom, editorial: { ...custom.editorial, active: false } });
 assert.ok(!sandbox.userTeamCollectPlans(names[0]).some(p => p.id === custom.id), "disabled guides are excluded");
+const currentConditional = current.all().find(t=>t.source_core_character_id==="anhunqu" && t.editorial.awakening_requirements?.length);
+assert.ok(currentConditional);
+const broken = JSON.parse(JSON.stringify(currentConditional));
+broken.editorial.awakening_requirements[0].awakening = "已删除的旧节点";
+const checkSnapshot = JSON.stringify(current.export());
+assert.throws(()=>current.import({teams:[{...seed,id:"probe-first"},broken]}),/觉醒要求/);
+assert.equal(JSON.stringify(current.export()),checkSnapshot,"invalid awakening must reject the whole import");
+assert.throws(()=>current.save({...broken,editorial:{...broken.editorial,awakening_requirements:[{character_id:"tajiduo",resonance:3}]}}),/觉醒要求/);
+assert(!sandbox.userTeamCollectPlans("安魂曲").some(p=>p.id===currentConditional.id));
+vm.runInContext('userTeamInvestmentByCharacterId.anhunqu={awakenings:["早起出勤之咏"],copiedSkill:true}',sandbox);
+assert(sandbox.userTeamCollectPlans("安魂曲").some(p=>p.id===currentConditional.id));
 assert.ok(!app.includes("userTeamGoal"), "preferences removed from runtime");
 console.log("Guide checks passed: edit/create, reload, delete/undo, atomic imports, provenance, solver integration and disable.");

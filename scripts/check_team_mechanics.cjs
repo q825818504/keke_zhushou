@@ -10,6 +10,7 @@ const id = name => data[name].id;
 const names = run("userTeamNameById");
 const all = s.window.teamTemplateKnowledge.teams;
 const live = all.filter(t => t.editorial.active);
+const neutral = live.filter(t=>!t.editorial.awakening_requirements?.length);
 const clone = t => JSON.parse(JSON.stringify(t));
 const model = s.userTeamMechanics();
 const pick = (core, mates, reaction) => {
@@ -57,8 +58,17 @@ for (const t of all) {
   const lead = names[t.source_core_character_id];
   const m = model.analyze(t);
   assert(lockedLeads.has(lead),lead);
-  assert.equal(options[0]?.id,t.id,"exact four-member pool "+t.id);
-  assert.deepEqual(options[0].mechanics,m);
+  if (t.editorial.awakening_requirements?.length) {
+    assert(!options.some(p=>p.id===t.id),"gated record cannot be used without prerequisites");
+    assert(m.missingRequirements.length && model.timeline(t,m)===null);
+    const preview=s.userTeamMechanics(true,t.editorial.awakening_requirements);
+    assert.equal(preview.analyze(t).missingRequirements.length,0);
+    assert(preview.timeline(t).first.length);
+  } else {
+    assert.equal(options[0]?.id,t.id,"exact four-member pool "+t.id);
+    assert.deepEqual(options[0].mechanics,m);
+    assert(options[0].timeline.first.length && options[0].timeline.repeat.length);
+  }
   assert([0,1,2].includes(m.priority) && m.label && m.reason);
   if (!autoLeads.has(lead)) assert.notEqual(m.leadMode,"auto",lead);
   if (m.priority===2) assert.equal(m.leadMode,"auto");
@@ -340,7 +350,7 @@ assert(!evaluate("真红",["零","哈索尔","塔吉多"],"延滞").valid);
 const full=s.userTeamRecommendPlans();
 assert(new Set(full.map(p=>p.coreName)).size>1,"comparable leads should be offered");
 const cores=groups(live);
-const sets=new Map(cores.map(c=>[c,live.filter(t=>t.source_core_character_id===c)]));
+const sets=new Map(cores.map(c=>[c,neutral.filter(t=>t.source_core_character_id===c)]));
 assert.equal(cores.length,lockedLeads.size);
 for(const name of pool) assert.equal(s.userTeamCanPin(name),lockedLeads.has(name),name);
 let pairCount=0, feasible=0;

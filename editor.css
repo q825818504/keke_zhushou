@@ -636,6 +636,16 @@ h1 { margin: 0; color: var(--ink); font-size: clamp(25px, 3vw, 34px); font-weigh
 .guide-import input { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
 .guide-empty { color:#827b8d; padding:1rem; }
 .guide-mechanics { padding: 0 0 .9rem; min-width: 0; }
+.guide-mechanics .team-axis { margin:.8rem 0; }
+.guide-mechanics .axis-top h3 { margin:0; }
+.guide-conditions { padding:12px; border:1px solid var(--line); border-radius:12px; color:var(--ink-2); font-size:13px; }
+.guide-conditions summary { color:var(--violet-dark); font-weight:600; }
+.guide-conditions p { margin:.6rem 0; line-height:1.6; }
+.guide-conditions > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:6px; }
+.guide-conditions strong { grid-column:1/-1; margin-top:6px; }
+.guide-conditions label { display:flex; align-items:center; gap:6px; cursor:pointer; padding:5px; border-radius:6px; overflow-wrap:anywhere; font-size:12px; }
+.guide-conditions label:has(input:checked) { color:var(--violet-dark); background:var(--violet-soft); }
+.guide-conditions input { accent-color:var(--violet); width:15px; height:15px; flex:none; }
 .guide-mechanics .user-team-reason-grid { grid-template-columns: 1fr; margin-top: 0; }
 .guide-mechanics .user-team-reason-grid > div { padding: .6rem .8rem; }
 .guide-mechanics .user-team-reason-grid b { margin-top: .15rem; }

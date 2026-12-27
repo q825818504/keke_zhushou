@@ -97,7 +97,7 @@ function valid(result,locks=[],pool=null){
  const model=s.userTeamMechanics();
  const key=t=>Array.from(t.member_character_ids).sort().join('/');
  const entry=t=>({lead:roster[t.source_core_character_id],ids:t.member_character_ids,key:key(t),score:model.analyze(t)});
- const records=original.all().filter(t=>t.editorial.active).map(entry);
+ const records=original.all().filter(t=>t.editorial.active && !t.editorial.awakening_requirements?.length).map(entry);
  const ok=(rec,pin)=>{
    if(pin)return pin===rec.lead;
    if(!auto.has(rec.lead))return false;

@@ -19288,6 +19288,107 @@
         "reaction_id": "cycle_5",
         "updated_at": "2026-12-22T15:19:25+08:00"
       }
+    },
+    "keke-axis-canhong-zhuoran-anhunqu-canhong-lingke-yiluoyi": {
+      "id": "keke-axis-canhong-zhuoran-anhunqu-canhong-lingke-yiluoyi",
+      "source_core_character_id": "canhong",
+      "member_character_ids": [
+        "canhong",
+        "anhunqu",
+        "lingke",
+        "yiluoyi"
+      ],
+      "source_archetype": "残虹浊燃队",
+      "source_order": 74,
+      "source_visibility": "local_generated",
+      "editorial": {
+        "active": true,
+        "status": "unreviewed",
+        "tags": [
+          "浊燃",
+          "核心:canhong",
+          "觉醒专用"
+        ],
+        "notes": "灵可需点亮第 5 项「向全频段呼唤爱！」。这套打法把入战环合留给浊燃，用合击直接补覆纹。伊洛伊点按变轨治疗并增攻。残虹有殷红幻景且入战效果就绪时以满环合值切安魂曲，援护命中开浊燃，再挂噩梦。灵可用瞬息全频振手选残虹直开覆纹，再开共鸣领域。合击不额外算一次换人援护。残虹以强化绯影闪入幻境，魇舞叠蚀心，临近结束用强化离魂错激活血宴，再接两段终结。先交增益再进幻境，提前换人会退形。续轮要为浊燃重新攒环合值。",
+        "reaction_id": "cycle_5",
+        "opener_id": "canhong",
+        "awakening_requirements": [
+          {
+            "character_id": "lingke",
+            "awakening": "向全频段呼唤爱！"
+          }
+        ],
+        "updated_at": "2026-12-27T16:07:32+08:00"
+      }
+    },
+    "keke-axis-anhunqu-shixie-anhunqu-canhong-haniya-lingke": {
+      "id": "keke-axis-anhunqu-shixie-anhunqu-canhong-haniya-lingke",
+      "source_core_character_id": "anhunqu",
+      "member_character_ids": [
+        "anhunqu",
+        "canhong",
+        "haniya",
+        "lingke"
+      ],
+      "source_archetype": "安魂曲失谐队",
+      "source_order": 57,
+      "source_visibility": "local_generated",
+      "editorial": {
+        "active": true,
+        "status": "unreviewed",
+        "tags": [
+          "失谐",
+          "核心:anhunqu",
+          "觉醒专用"
+        ],
+        "notes": "安魂曲需点亮第 6 项「早起出勤之咏」并装备复制技巧「恶魔的礼物」。灵可合击选择安魂曲减暗抗，哈尼娅放音箱增攻。残虹攒满环合值切安魂曲开浊燃。安魂曲释放恶魔的礼物，短切哈尼娅，5 秒内切回安魂曲，援护命中同一目标触发黯星。两状态重叠产生失谐。免攒环每 5 秒至多一次，错过就按正常环合重新准备。安魂曲开终结挂噩梦，用普攻第五段输出。复制技与起床气加载中互相替换，不能用后者直连第五段。无独立治疗和护盾，需自行规避伤害。",
+        "reaction_id": "cycle_8",
+        "opener_id": "canhong",
+        "awakening_requirements": [
+          {
+            "character_id": "anhunqu",
+            "awakening": "早起出勤之咏"
+          },
+          {
+            "character_id": "anhunqu",
+            "skill": "恶魔的礼物"
+          }
+        ],
+        "updated_at": "2026-12-27T16:07:32+08:00"
+      }
+    },
+    "keke-axis-nixia-shixie-anhunqu-haniya-nixia-zaowu": {
+      "id": "keke-axis-nixia-shixie-anhunqu-haniya-nixia-zaowu",
+      "source_core_character_id": "nixia",
+      "member_character_ids": [
+        "nixia",
+        "anhunqu",
+        "zaowu",
+        "haniya"
+      ],
+      "source_archetype": "妮夏失谐队",
+      "source_order": 19,
+      "source_visibility": "local_generated",
+      "editorial": {
+        "active": true,
+        "status": "unreviewed",
+        "tags": [
+          "失谐",
+          "核心:nixia",
+          "觉醒专用"
+        ],
+        "notes": "妮夏需点亮第 1 项「星坠于初春的雪」并解锁双将，利用开场满思绪直接叠状态。哈尼娅音箱增攻。早雾聚怪并攒满环合值，切安魂曲援护命中开浊燃。趁浊燃仍在，妮夏以超共感命中同一目标直接施加黯星，两种状态重叠触发失谐。这次直接施加不会触发闪将。接三段显现惧形，长按普攻用将军消耗三层，再开终结。没有剩余层数给后台协攻。续轮必须重新积攒 100 点逸散思绪。首领不预设被浮空，队内无独立治疗或护盾。",
+        "reaction_id": "cycle_8",
+        "opener_id": "zaowu",
+        "awakening_requirements": [
+          {
+            "character_id": "nixia",
+            "awakening": "星坠于初春的雪"
+          }
+        ],
+        "updated_at": "2026-12-27T16:07:32+08:00",
+        "nixia_mode": "front"
+      }
     }
   },
   "removed": [

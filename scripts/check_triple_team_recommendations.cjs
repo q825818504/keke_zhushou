@@ -24,7 +24,7 @@ const engine = s.userTeamMechanics();
 const auto = new Set("真红 小吱 娜娜莉 薄荷 卡厄斯 明音凛 残虹 白藏 安魂曲 黑羽 海月 Exe 妮夏".split(" "));
 const power = new Map(names.map((name,i)=>[data[name].id,1n<<BigInt(i)]));
 const mask = ids => ids.reduce((value,id)=>value|power.get(id),0n);
-const catalog = s.window.teamTemplateKnowledge.teams.filter(t=>t.editorial.active).map(t=>{
+const catalog = s.window.teamTemplateKnowledge.teams.filter(t=>t.editorial.active && !t.editorial.awakening_requirements?.length).map(t=>{
   const ids = t.member_character_ids;
   const lead = byId[t.source_core_character_id];
   const assignedOnly = !auto.has(lead)

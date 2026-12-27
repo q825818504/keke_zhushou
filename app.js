@@ -2278,11 +2278,7 @@ function userTeamCanPin(name) {
 function userTeamInvestmentState(name) {
   const id = characterData[name]?.id;
   const value = id ? userTeamInvestmentByCharacterId[id] : null;
-  const resonance = Number(value?.resonance);
-  return {
-    resonance: Number.isInteger(resonance) ? Math.max(0, Math.min(6, resonance)) : 0,
-    hasSignatureArc: Boolean(value?.hasSignatureArc)
-  };
+  return window.KekeTeamRotation.normalize(characterData[name],value);
 }
 
 function userTeamSaveSettings() {
@@ -2290,7 +2286,7 @@ function userTeamSaveSettings() {
   Object.keys(characterData).forEach((name) => {
     const id = characterData[name].id;
     const value = userTeamInvestmentState(name);
-    investments[id] = { resonance: value.resonance, hasSignatureArc: value.hasSignatureArc };
+    investments[id] = value;
   });
   const state = {
     schemaVersion: 1,
@@ -2304,11 +2300,11 @@ function userTeamSaveSettings() {
   } catch {}
 }
 
-function userTeamMechanics(neutral = false) {
+function userTeamMechanics(neutral = false, previewRequirements = []) {
   // Create one snapshot per solve. Edits to skills, enhancements, or owned investment
   // apply on the next request without mutating cached maintenance records.
   return window.KekeTeamMechanics.create(characterData, window.esperCycleKnowledge?.cycles || [],
-    userTeamRoleKind, neutral ? () => ({resonance:0, hasSignatureArc:false}) : userTeamInvestmentState);
+    userTeamRoleKind, neutral ? name => window.KekeTeamRotation.preview(characterData[name],previewRequirements) : userTeamInvestmentState);
 }
 
 function userTeamCandidateKey(names) {
@@ -2354,12 +2350,13 @@ function userTeamCollectPlans(coreName, blockedNames = new Set(), records = null
     const kind = userTeamRoleKind(characterData[lead]);
     if (!coreName && window.KekeTeamMechanics.leadMode(team.source_core_character_id,kind,team.member_character_ids) !== "auto") continue;
     const rank = ranks?.[i];
-    const basic = rank && rank[0] === team.id && !team.member_character_ids.some(id => {
+    const basic = rank && rank[0] === team.id && team.editorial?.awakening_requirements === undefined
+      && !team.member_character_ids.some(id => {
       const personal = userTeamInvestmentByCharacterId[id];
-      return personal?.resonance || personal?.hasSignatureArc;
+      return personal?.resonance || personal?.awakenings?.length || personal?.copiedSkill || personal?.hasSignatureArc;
     });
     const mechanics = basic ? {indexed:true, valid:true, priority:rank[1], quality:rank[2], investment:0} : model.analyze(team);
-    if (!mechanics.valid) continue;
+    if (!mechanics.valid || mechanics.missingRequirements?.length) continue;
     const candidate = {
       coreName:lead, coreKind:kind, memberNames:names, priority:mechanics.priority,
       members: names.filter(name => name !== lead).map(name => characterData[name]),
@@ -2374,9 +2371,12 @@ function userTeamCollectPlans(coreName, blockedNames = new Set(), records = null
 }
 
 function userTeamDetails(plans, engine) {
-  for (const plan of plans) if (plan.mechanics.indexed) {
-    const mechanics = engine.analyze(plan.sourceRecord);
-    Object.assign(plan,{mechanics, profile:mechanics.profile, primaryReaction:mechanics.primary, counts:mechanics.counts});
+  for (const plan of plans) {
+    if (plan.mechanics.indexed) {
+      const mechanics = engine.analyze(plan.sourceRecord);
+      Object.assign(plan,{mechanics, profile:mechanics.profile, primaryReaction:mechanics.primary, counts:mechanics.counts});
+    }
+    plan.timeline ||= engine.timeline(plan.sourceRecord,plan.mechanics);
   }
   return plans;
 }
@@ -2416,9 +2416,38 @@ function userTeamMissingForCores(coreNames, records, engine = userTeamMechanics(
     const missing = names.filter(name => !owned.has(name));
     if (!missing.length || closest && missing.length >= closest.length) continue;
     const assessment = engine.analyze(team);
-    if (assessment.valid && (locked || assessment.leadMode === "auto")) closest = missing;
+    if (assessment.valid && !assessment.missingRequirements.length && (locked || assessment.leadMode === "auto")) closest = missing;
   }
   return closest || [];
+}
+
+function userTeamMissingAwakenings(leads, records, engine, locked, blocked) {
+  const owned = new Set(userTeamAvailableNames());
+  const cores = new Set(leads.map(name=>characterData[name]?.id));
+  let closest = null;
+  for (const team of records) {
+    if (!team?.editorial?.awakening_requirements?.length || !cores.has(team.source_core_character_id)) continue;
+    const names = userTeamEligibleMembers(team);
+    if (!names || names.some(name=>!owned.has(name) || blocked.has(name))) continue;
+    const assessment = engine.analyze(team);
+    if (!assessment.valid || (!locked && assessment.leadMode !== "auto")) continue;
+    const missing = assessment.missingRequirements;
+    if (missing.length && (!closest || missing.length < closest.missingRequirements.length)) {
+      const required = new Set(team.editorial.awakening_requirements.map(r=>userTeamNameById[r.character_id]));
+      closest = {missingRequirements:missing, requirementRoster:[...required,...names.filter(n=>!required.has(n))]};
+    }
+  }
+  return closest;
+}
+
+function userTeamRequirementHint(info) {
+  const missing = info?.missingRequirements;
+  return missing?.length ? "这套四人阵容还需要" + missing.join("、") + "。请按游戏中的实际配置选择。" : "";
+}
+
+function userTeamRequirementAction(info) {
+  return info?.requirementRoster?.length ? '<button type="button" class="axis-edit" data-user-team-awake="' +
+    escapeHtml(JSON.stringify(info.requirementRoster)) + '">核对觉醒</button>' : "";
 }
 
 function userTeamGroupOrder(a, b) {
@@ -2486,7 +2515,8 @@ function userTeamRecommendGroups(teamCount, lockedCoreNames, limit, blockedNames
     const lock = lockedCoreNames[empty];
     const leads = lock ? [lock] : available.filter(name => !lockedCoreNames.includes(name));
     return failure(["first","second","third"][empty], {
-      missingNames:userTeamMissingForCores(leads, records, engine, Boolean(lock), blockedNames)
+      missingNames:userTeamMissingForCores(leads, records, engine, Boolean(lock), blockedNames),
+      ...userTeamMissingAwakenings(leads,records,engine,Boolean(lock),blockedNames)
     });
   }
 
@@ -2630,8 +2660,135 @@ function userTeamMemberCard(entry, label, isCore = false) {
 
 function userTeamInvestmentMarkup(name) {
   const state = userTeamInvestmentState(name);
-  const resonanceOptions = Array.from({ length: 7 }, (_, level) => '<option value="' + level + '"' + (state.resonance === level ? " selected" : "") + '>共鸣 ' + level + '</option>').join("");
-  return '<div class="user-team-investment"><label><span>共鸣</span><select data-user-team-resonance="' + escapeHtml(name) + '" aria-label="' + escapeHtml(name) + '共鸣等级">' + resonanceOptions + '</select></label><label class="user-team-arc-toggle"><input type="checkbox" data-user-team-signature="' + escapeHtml(name) + '"' + (state.hasSignatureArc ? " checked" : "") + '><span>专属弧盘已持有</span></label><small>配合相当时参考已解锁的共鸣节点和专属弧盘持有情况。</small></div>';
+  const count = state.awakenings.length;
+  const resonanceOptions = Array.from({length:7},(_,level)=>'<option value="' + level + '"' +
+    (state.resonance===level ? " selected" : "") + (level<count ? " disabled" : "") + '>' + level +
+    (level>=3 ? " · 共鸣 " + (level===6 ? "6" : "3") : "") + '</option>').join("");
+  const detail = count ? "已选 " + count + " 项" : "选择节点";
+  return '<div class="user-team-investment"><label><span>觉醒总数</span><select data-user-team-resonance="' + escapeHtml(name) +
+    '" aria-label="' + escapeHtml(name) + '共鸣进度与觉醒总数">' + resonanceOptions + '</select></label>' +
+    '<button type="button" class="awake-launch" data-user-team-awake="' + escapeHtml(JSON.stringify([name])) + '"><span>觉醒配置</span><b>' +
+    detail + ' ›</b></button><label class="user-team-arc-toggle"><input type="checkbox" data-user-team-signature="' + escapeHtml(name) +
+    '"' + (state.hasSignatureArc ? " checked" : "") + '><span>专属弧盘已持有</span></label><small>总数只算共鸣，觉醒按所选节点生效。</small></div>';
+}
+
+// The keys are the PC defaults. The numeric switch is the slot in this
+// composition, so the layout and the keyboard instruction always agree.
+function userTeamTimelineMarkup(timeline, coreName, names, preview = false) {
+  if (!timeline) return "";
+  const e = escapeHtml;
+  const buttons = ["首轮","后续循环"].map((label,i)=>
+    '<button type="button" data-axis-round="' + i + '" aria-pressed="' + (i===0) + '">' + label + '</button>').join("");
+  const chip = a => {
+    const style = ({"E":"skill","长E":"skill","Q":"ult","A":"attack","长A":"hold","援":"assist","合击":"assist"})[a.key] || "check";
+    return '<span class="axis-action is-' + style + '">' + (style === "check" ? "" : '<b>' + e(a.key) + '</b>') + '<span>' + e(a.text) + '</span></span>';
+  };
+  const line = (r,i) => {
+    const action = r.actions.some(a=>a.key==="援") ? "援护" : !i ? "起手" : "切入";
+    const type = r.name === coreName ? " is-carry" : action === "援护" ? " is-assist" : "";
+    return '<li class="axis-row' + type + '" data-axis-actor="' + e(r.id) + '">' +
+      '<div class="axis-cast"><span class="axis-index">' + String(i+1).padStart(2,"0") + '</span><kbd title="当前队伍中的角色位置">' +
+      r.slot + '</kbd><span>' + action + '</span><strong>' + e(r.name) + '</strong></div><div class="axis-keys">' +
+      r.actions.map(chip).join('<i aria-hidden="true">→</i>') + '</div></li>';
+  };
+  const rounds = [timeline.first,timeline.repeat].map((rows,i)=>
+    '<ol class="axis-steps" data-axis-steps="' + i + '" aria-label="' + (i ? "后续循环" : "首轮") + '"' +
+    (i ? " hidden" : "") + '>' + rows.map(line).join("") + '</ol>').join("");
+  const info = (items,kind) => items.map(x=>'<p class="axis-effect"><b>' + kind + ' · ' + e(x.label) + '</b> ' + e(x.note) + '</p>').join("");
+  const conditions = timeline.required.length
+    ? '<p class="axis-gates">' + (preview ? "按以下要求预览" : "本套必需 · 已满足") + '　' + e(timeline.required.join("、")) + '</p>' : "";
+  const notes = info(timeline.active,"已应用") + info(timeline.hints,"可选");
+  const windows = timeline.windows.length ? '<span class="axis-windows">' + e(timeline.windows.join(" · ")) + '</span>' : "";
+  const edit = preview ? "" : '<button type="button" class="axis-edit" data-user-team-awake="' + e(JSON.stringify(names)) + '">调整觉醒</button>';
+  return '<section class="team-axis" aria-label="' + e(coreName) + '自动排轴"><div class="axis-top">' +
+    '<div class="axis-title"><h3>自动排轴</h3>' + windows + '</div><div class="axis-tools"><div role="group" aria-label="切换循环">' + buttons +
+    '</div>' + edit + '</div></div>' + conditions +
+    '<p class="axis-legend">数字对应上方站位，头像律动时切入援护。A 普攻 · 长A 重击 · E 变轨 · Q 终结。技能就绪后再放。</p>' +
+    rounds + (notes ? '<div class="axis-effects">' + notes + '</div>' : "") + '</section>';
+}
+
+function userTeamChangeRound(button) {
+  const axis = button.closest(".team-axis");
+  const index = button.dataset.axisRound;
+  axis.querySelectorAll("[data-axis-round]").forEach(b=>b.setAttribute("aria-pressed",String(b===button)));
+  axis.querySelectorAll("[data-axis-steps]").forEach(list=>{ list.hidden = list.dataset.axisSteps !== index; });
+}
+
+function userTeamAwakeningDialog(trigger) {
+  const requested = JSON.parse(trigger.dataset.userTeamAwake);
+  const names = requested.filter(n=>userTeamOwnedNames.has(n) && characterData[n]);
+  if (!names.length) return;
+  const dialog = document.createElement("dialog");
+  dialog.className = "team-awake-dialog";
+  dialog.setAttribute("aria-label","觉醒配置");
+  const e = escapeHtml;
+  const drafts = names.map(name=>userTeamInvestmentState(name));
+  const previouslyGenerated = userTeamGenerated;
+  const previousId = userTeamOutput?.options[userTeamSelectedCandidateIndex]?.id;
+  const tabs = names.map((name,i)=>'<button type="button" data-awake-person="' + i + '" aria-pressed="' + (i===0) + '">' +
+    e(name) + '</button>').join("");
+  const panels = names.map((name,i)=>{
+    const data = characterData[name], value = drafts[i];
+    const options = window.KekeTeamRotation.nodes(data).map(n=>{
+      const desc = n.description.split("\n").filter(line=>!/^\s*[^：]{1,8}：[^：]{1,8}：/.test(line))
+        .join(" ").replace(/\{\d+\}%?/g,"技能面板所示数值");
+      return '<label class="team-node"><input type="checkbox" data-user-team-node="' + n.number + '" value="' +
+        e(n.name) + '"' + (value.awakenings.includes(n.name) ? " checked" : "") + '><span><b>觉醒 ' + n.number + ' · ' +
+        e(n.name) + '</b><small>' + e(desc || n.description.split("\n")[0]) + '</small></span></label>';
+    }).join("");
+    const special = data.id === "anhunqu" ? '<label class="team-node"><input type="checkbox" data-user-team-copy-skill' +
+      (value.copiedSkill ? " checked" : "") + '><span><b>已装备「恶魔的礼物」</b><small>复制技巧会替换「起床气加载中」。觉醒 6 的免攒环切回还需要这项技能。</small></span></label>' : "";
+    return '<section data-awake-panel="' + i + '"' + (i ? " hidden" : "") + '>' + special + (options || '<p>当前没有可确认的觉醒资料。</p>') + '</section>';
+  }).join("");
+  dialog.innerHTML = '<header><div><h2>觉醒配置</h2><p>只勾选游戏中已点亮的效果。编号是位置，可以跳选。</p></div>' +
+    '<button class="awake-close" type="button" aria-label="关闭" data-awake-cancel>×</button></header>' +
+    '<div class="awake-tabs" role="group" aria-label="选择角色">' + tabs + '</div><div class="awake-body">' + panels + '</div>' +
+    '<footer><span role="status"></span><button type="button" class="axis-edit" data-awake-cancel>取消</button>' +
+    '<button type="button" class="user-primary-action" data-awake-save>' + (previouslyGenerated ? "应用并重排" : "保存觉醒") + '</button></footer>';
+  let current = 0;
+  const levels = drafts.map(v=>v.resonance > v.awakenings.length ? v.resonance : 0);
+  function update() {
+    const value = drafts[current];
+    const tier = value.resonance >= 6 ? 6 : value.resonance >= 3 ? 3 : 0;
+    dialog.querySelector('footer span').textContent = "选中 " + value.awakenings.length + " 项" +
+      (tier ? " · 共鸣 " + tier : "") + (levels[current] > value.awakenings.length ? " · 保留已有进度" : "");
+  }
+  dialog.addEventListener("change",()=>{
+    const panel = dialog.querySelector('[data-awake-panel="' + current + '"]');
+    const value = drafts[current];
+    value.awakenings = Array.from(panel.querySelectorAll("[data-user-team-node]:checked"),n=>n.value);
+    value.resonance = Math.max(levels[current],value.awakenings.length);
+    value.copiedSkill = Boolean(panel.querySelector("[data-user-team-copy-skill]:checked"));
+    update();
+  });
+  dialog.addEventListener("click",event=>{
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.hasAttribute("data-awake-cancel")) dialog.close();
+    if (button.hasAttribute("data-awake-person")) {
+      current = Number(button.dataset.awakePerson);
+      dialog.querySelectorAll("[data-awake-person]").forEach(b=>b.setAttribute("aria-pressed",String(b===button)));
+      dialog.querySelectorAll("[data-awake-panel]").forEach(p=>{p.hidden=Number(p.dataset.awakePanel)!==current;});
+      dialog.querySelector(".awake-body").scrollTop = 0;
+      update();
+    }
+    if (button.hasAttribute("data-awake-save")) {
+      names.forEach((name,i)=>{userTeamInvestmentByCharacterId[characterData[name].id]=drafts[i];});
+      dialog.close();
+      userTeamSaveSettings();
+      userTeamOutput = null;
+      userTeamSelectedCandidateIndex = 0;
+      renderUserTeamRoute();
+      const retained = previousId && userTeamOutput?.options.findIndex(p=>p.id===previousId);
+      if (retained > 0) showUserTeamCandidate(retained);
+      notify(!previouslyGenerated ? "已保存觉醒配置" : !userTeamOutput ? "当前没有满足条件的方案，请核对下方提示"
+        : retained === -1 ? "原方案已不在推荐中，已按新配置重排" : "已按新的觉醒配置重新配队和排轴");
+    }
+  });
+  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+  document.body.append(dialog);
+  update();
+  dialog.showModal();
 }
 
 function userTeamRosterCard(name, data) {
@@ -2687,7 +2844,8 @@ function userTeamResultSection(title, teamIndex, plans, selectedIndex, joint = f
     '</span><h2>' + escapeHtml(plan.coreName) + ' 的方案</h2><p>' + summary +
     '</p></div><span class="user-result-pill">' + escapeHtml(plan.primaryReaction || "技能协同") + ' · ' + escapeHtml(plan.mechanics.label) + '</span></div>' +
     (joint ? "" : userTeamCandidatePickerMarkup(plans, safeIndex, teamIndex)) + '<div class="user-team-grid">' +
-    memberMarkup + '</div>' + userTeamMechanicsMarkup(plan.mechanics) + sourceMarkup + '</section>';
+    memberMarkup + '</div>' + userTeamTimelineMarkup(plan.timeline,plan.coreName,plan.memberNames) +
+    userTeamMechanicsMarkup(plan.mechanics) + sourceMarkup + '</section>';
 }
 
 function userTeamLeadHint(locks) {
@@ -2717,12 +2875,12 @@ function userTeamGroupHeading(result, selectedIndex) {
     const suggestion = alternative ? "如解除" + alternative.name + "的锁定，可由" + alternative.leads.join("、") + "分别带队。" : "";
     const detail = result.conflictNames?.length ? "有队伍需要共用" + result.conflictNames.join("、") + "。"
       : result.missingNames?.length ? "最接近的阵容还缺" + result.missingNames.join("、") + "。" : "";
-    const hint = userTeamLeadHint(userTeamPinnedCoreNames.slice(0,teamCount)) || detail ||
+    const hint = userTeamLeadHint(userTeamPinnedCoreNames.slice(0,teamCount)) || userTeamRequirementHint(result) || detail ||
       (result.reason === "locks" ? "请按顺序锁定不同主C。" : "请补充持有角色或调整主C锁定。");
     const lack = short > 0 ? label + "需要 " + teamCount * 4 + " 名不同角色，当前可用 " + result.available + " 名，还差 " + short + " 名。" : "";
     return '<section class="user-team-result user-team-result-empty" role="status"><div class="user-section-heading"><div><h2>' +
       escapeHtml(label + "无解：" + failures[result.reason]) + '</h2><p>' + escapeHtml(lack + hint + suggestion + userTeamReservationHint()) +
-      '</p></div><span class="user-result-pill">无可行组合</span></div></section>';
+      '</p></div>' + (userTeamRequirementAction(result) || '<span class="user-result-pill">无可行组合</span>') + '</div></section>';
   }
   const safeIndex = Math.min(Math.max(0, selectedIndex), groups.length - 1);
   const side = (plan, i) => '<b>' + escapeHtml(titles[i] + " · " + plan.coreName + (plan.primaryReaction ? " · " + plan.primaryReaction : "")) +
@@ -2803,9 +2961,11 @@ function renderUserTeamResults(target) {
     options = userTeamRecommendPlans(locks[0], reserved, 3);
     if (!options.length) {
       const cores = locks.length ? locks : userTeamAvailableNames().filter(userTeamCanPin);
-      const missing = userTeamMissingForCores(cores,records,userTeamMechanics(),!!locks.length,reserved);
-      const hint = userTeamLeadHint(locks) || (missing.length ? "最近一套还缺 " + missing.join("、") + "。" : "可补充持有角色，或调整锁定主C。");
-      target.innerHTML = '<section class="user-team-result user-team-result-empty"><div class="user-section-heading"><div><h2>无法生成第一队</h2><p>当前持有角色没有匹配到完整的维护阵容。' + escapeHtml(hint + userTeamReservationHint()) + '</p></div><span class="user-result-pill">暂无匹配</span></div></section>';
+      const engine = userTeamMechanics();
+      const missing = userTeamMissingForCores(cores,records,engine,!!locks.length,reserved);
+      const gates = userTeamMissingAwakenings(cores,records,engine,!!locks.length,reserved);
+      const hint = userTeamLeadHint(locks) || userTeamRequirementHint(gates) || (missing.length ? "最近一套还缺 " + missing.join("、") + "。" : "可补充持有角色，或调整锁定主C。");
+      target.innerHTML = '<section class="user-team-result user-team-result-empty"><div class="user-section-heading"><div><h2>无法生成第一队</h2><p>' + escapeHtml(hint + userTeamReservationHint()) + '</p></div>' + (userTeamRequirementAction(gates) || '<span class="user-result-pill">暂无匹配</span>') + '</div></section>';
       return;
     }
     target.replaceChildren();
@@ -2829,8 +2989,8 @@ function renderUserTeamRoute(expansionOnly = false) {
   if (!$(".user-team-roster-grid",target)) {
     const counts = [1,2,3].map(n => '<button class="user-route-segment pressable" type="button" data-user-team-count="' + n + '">' + n + '队</button>').join("");
     target.innerHTML = '<div class="user-route-intro"><div><span class="user-section-kicker">角色池 · 多方案 · 跨队去重</span><h1 id="userTeamTitle">自动配队 2.0</h1><p>按顺序锁定主C，空位由助手优先选择强力阵容。最多同时配三队，每名角色只能上场一次。</p></div><div class="user-route-status"><i></i><span></span></div></div>' +
-      '<section class="user-surface user-team-builder"><div class="user-team-builder-head"><div><span class="user-section-kicker">01 · 角色池</span><h2>先告诉助手你有哪些角色。</h2><p>持有状态、共鸣和专属弧盘只保存在当前浏览器。</p></div><div class="user-team-roster-actions"><button class="user-secondary-action pressable" type="button" data-user-team-roster-action="all">全部纳入</button><button class="user-secondary-action pressable" type="button" data-user-team-roster-action="clear">清空角色池</button></div></div><div class="user-team-roster-grid"></div></section>' +
-      '<section class="user-surface user-team-builder user-team-controls-surface"><div class="user-team-controls"><div class="user-team-core-locks"><span>主C锁定（可选）</span><div class="user-team-pin-slots"></div></div><div class="user-route-control"><span>生成队伍数</span><div class="user-route-segments" role="group" aria-label="生成队伍数">' + counts + '</div></div><button class="user-primary-action pressable" type="button" data-user-team-generate>生成候选</button></div><div class="user-team-rule-note"><span class="user-section-kicker">候选依据</span><p>优先考虑主C的技能、环合起手和关键增益。环合强化需解锁对应被动，不预设觉醒。配合相当时参考共鸣和专属弧盘，排序不代表实测伤害。</p></div></section><div class="user-team-output" aria-live="polite"></div>';
+      '<section class="user-surface user-team-builder"><div class="user-team-builder-head"><div><span class="user-section-kicker">01 · 角色池</span><h2>先告诉助手你有哪些角色。</h2><p>点「养成」选择已点亮的觉醒。持有角色、觉醒、共鸣与专属弧盘仅保存在本机。</p></div><div class="user-team-roster-actions"><button class="user-secondary-action pressable" type="button" data-user-team-roster-action="all">全部纳入</button><button class="user-secondary-action pressable" type="button" data-user-team-roster-action="clear">清空角色池</button></div></div><div class="user-team-roster-grid"></div></section>' +
+      '<section class="user-surface user-team-builder user-team-controls-surface"><div class="user-team-controls"><div class="user-team-core-locks"><span>主C锁定（可选）</span><div class="user-team-pin-slots"></div></div><div class="user-route-control"><span>生成队伍数</span><div class="user-route-segments" role="group" aria-label="生成队伍数">' + counts + '</div></div><button class="user-primary-action pressable" type="button" data-user-team-generate>生成候选</button></div><div class="user-team-rule-note"><span class="user-section-kicker">候选依据</span><p>按主C技能和环合配合筛选。需要指定觉醒的打法只在满足条件时推荐。排轴按技能和资源就绪顺序给出，环合强化需要解锁对应被动，排序不代表实测伤害。</p></div></section><div class="user-team-output" aria-live="polite"></div>';
   }
   const grid = $(".user-team-roster-grid",target);
   const cards = entries.map(([name,data]) => userTeamRosterCard(name,data));
@@ -3079,6 +3239,8 @@ function bindUserTeam(target) {
     const button = event.target.closest("button");
     if (!button) return;
     const data = button.dataset;
+    if (data.axisRound != null) return userTeamChangeRound(button);
+    if (data.userTeamAwake) return userTeamAwakeningDialog(button);
     const name = data.userTeamPin || data.userTeamUnpin || data.userTeamRoster || data.userTeamInvestmentToggle;
     if (data.userTeamRosterAction === "all") {
       userTeamOwnedNames = new Set(Object.keys(characterData).filter(n => window.KekeTeamMechanics.isPlayable(characterData[n].id)));
