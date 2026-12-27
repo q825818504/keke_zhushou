@@ -2,10 +2,9 @@
 from datetime import datetime, timezone
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
-import secrets
+from .contract import write_snapshot
 import threading
 
 UID_PATTERN = re.compile(r"\d{8,20}\Z")
@@ -71,13 +70,7 @@ class AccountProfiles:
 
     def _write(self):
         self.directory.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_suffix("." + secrets.token_hex(6) + ".tmp")
-        payload = {"schema_version": 1, "profiles": self.profiles}
-        try:
-            temporary.write_text(json.dumps(payload, ensure_ascii=False, allow_nan=False), encoding="utf-8")
-            os.replace(temporary, self.path)
-        finally:
-            temporary.unlink(missing_ok=True)
+        write_snapshot(self.path, {"schema_version": 1, "profiles": self.profiles})
 
     def _ensure_unbound(self, account):
         if not self._valid_key(account):

@@ -6,6 +6,19 @@ const {sandbox:s,vm} = load();
 const run = src => vm.runInContext(src,s);
 const data = run("characterData"), byId = run("userTeamNameById");
 const names = Object.keys(data);
+// Candidate index 31 uses the signed bit. Empty pools, exact multiples of 32
+// and an inclusive/exclusive boundary at the end must all agree with a scan.
+for (const length of [0,1,31,32,33,63,64,65,96,129]) {
+  const candidates=Array.from({length},(_,i)=>({memberNames:["c"+i, "g"+i%7]}));
+  const match=s.userTeamCompatible(candidates);
+  for (let start=0;start<=length+1;start++) {
+    const conflicts=["g4","c32","c63"];
+    const mask=match({memberNames:conflicts},start);
+    const expected=candidates.map((p,i)=>i>=start && !p.memberNames.some(n=>conflicts.includes(n)));
+    assert.equal(Array.from(mask,s.userTeamBitCount).reduce((n,k)=>n+k,0),expected.filter(Boolean).length);
+    assert.deepEqual(candidates.map((_,i)=>!!(mask[i>>>5] & (1<<(i&31)))),expected);
+  }
+}
 const pool = owned => run("userTeamOwnedNames=new Set("+JSON.stringify(owned)+")");
 const engine = s.userTeamMechanics();
 const auto = new Set("真红 小吱 娜娜莉 薄荷 卡厄斯 明音凛 残虹 白藏 安魂曲 黑羽 海月 Exe 妮夏".split(" "));

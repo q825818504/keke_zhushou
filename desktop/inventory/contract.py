@@ -1,4 +1,7 @@
 """Source-independent Keke inventory contract. None always means unobserved."""
+import secrets
+import json
+import os
 from copy import deepcopy
 
 SCHEMA_VERSION = 2
@@ -55,3 +58,13 @@ def migrate_document(document, *, copy_input=True):
     result['schema_version']=SCHEMA_VERSION
     result['inventory']={kind:normalize_snapshot(kind,raw) for kind,raw in result.get('domains',{}).items()}
     return result
+
+
+def write_snapshot(path, value, *, plan=False):
+    """Replace one inventory file, retaining the older plan encoding."""
+    temporary = path.with_suffix('.' + secrets.token_hex(8 if plan else 6) + '.tmp')
+    try:
+        temporary.write_text(json.dumps(value, ensure_ascii=False, allow_nan=plan), encoding='utf-8')
+        os.replace(temporary,path)
+    finally:
+        temporary.unlink(missing_ok=True)

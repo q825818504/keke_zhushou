@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { chromium } = require(process.env.KEKE_PLAYWRIGHT_MODULE || "playwright");
+const { chromium } = require(process.env.KEKE_PLAYWRIGHT_MODULE || "../desktop/node_modules/playwright");
 
 (async () => {
   const http=require('node:http');
@@ -106,7 +106,9 @@ const { chromium } = require(process.env.KEKE_PLAYWRIGHT_MODULE || "playwright")
     assert.equal(await page.locator('.rb-item-score .rb-grade').count(),2);
     assert.ok((await page.locator('.rb-build-metrics').innerText()).includes('配装毕业率'));
     assert.ok((await page.locator('.rb-score-total').innerText()).includes('200'));
-    await page.locator("[data-role-search]").fill("没有这个持有角色");
+    const searchField = await page.locator("[data-role-search]").elementHandle();
+    await searchField.fill("没有这个持有角色");
+    assert(await searchField.evaluate(el=>el.isConnected && el===document.activeElement), "IME composition must keep its input");
     assert.equal(await page.locator("[data-cassette-score-role]").count(),0);
     await page.locator("[data-role-search]").fill("");
     assert.equal(await page.locator("[data-cassette-score-role]").count(),2);

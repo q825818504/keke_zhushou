@@ -1,7 +1,7 @@
-const {chromium}=require('playwright'),assert=require('node:assert/strict');
+const {chromium}=require('../desktop/node_modules/playwright'),assert=require('node:assert/strict');
 (async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto('file:///D:/keke_zhushou/index.html');await page.waitForLoadState('networkidle');
+ await page.goto(require('node:url').pathToFileURL(require('node:path').resolve(__dirname,'../index.html')).href);await page.waitForLoadState('networkidle');
  await page.evaluate(()=>applyCharacter('残虹',{silent:true}));await page.locator('[data-user-tab="build"]').click();
  assert.equal(await page.locator('.user-terminal-reference .terminal-puzzle-piece').count(),7);
  await page.locator('.user-terminal-reference').screenshot({path:'build/terminal-qa/user-desktop.png'});

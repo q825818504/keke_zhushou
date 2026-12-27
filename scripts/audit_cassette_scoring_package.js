@@ -37,10 +37,13 @@ for(const name of ['data/resources/characters/ling/characters/ling-icon.webp','d
   assert.ok(fs.existsSync(image),`native 零 loadout image missing: ${name}`);
   assert.equal(crypto.createHash('sha256').update(fs.readFileSync(image)).digest('hex'),manifest.files[name]);
 }
-const buildSource=fs.readFileSync(path.join(root,'role_build.js'),'utf8');
-const driverAssets=[...new Set(buildSource.match(/data\/resources\/encyclopedia\/driver_blocks\/site\/images\/drivers\/[^" ]+\.webp/g))];
-assert.ok(driverAssets.length>=36,'all three qualities and supported shapes must have artwork bounds');
+const sandbox={window:{}};
+require("node:vm").runInNewContext(fs.readFileSync(path.join(publicRoot,'view.js'),'utf8'),sandbox);
+require("node:vm").runInNewContext(fs.readFileSync(path.join(publicRoot,'role_build_view.js'),'utf8'),sandbox);
+const driverAssets=Object.keys(manifest.files).filter(name=>/\/drivers\/(gold|blue|purple)\/.*\.webp$/.test(name));
+for (const rarity of ["gold","blue","purple"]) assert.ok(driverAssets.filter(name=>name.includes("/"+rarity+"/")).length>=12,rarity);
 for(const name of driverAssets){
+  assert.notDeepEqual([...sandbox.window.KekeRoleView.driverBounds(name)],[0,0,256,256],name);
   assert.ok(fs.existsSync(path.join(publicRoot,name)),`driver image missing: ${name}`);
   const digest=crypto.createHash('sha256').update(fs.readFileSync(path.join(publicRoot,name))).digest('hex');
   assert.equal(manifest.files[name],digest,`driver image hash mismatch: ${name}`);

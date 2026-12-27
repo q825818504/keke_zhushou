@@ -71,7 +71,7 @@ if __name__ == '__main__':
         import runtime
 
         service = SimpleNamespace(status=lambda: {'job': {}, 'config': {}})
-        server = runtime.public_server(root / 'build/desktop/public', 0, inventory=service, guide_required=True)
+        server = runtime.public_server(Path(os.environ.get('KEKE_TEST_PUBLIC_ROOT', root / 'build/desktop/public')), 0, inventory=service, guide_required=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         success = threading.Event()
         try:

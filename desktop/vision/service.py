@@ -13,7 +13,6 @@ import time
 from pathlib import Path
 from datetime import datetime,timezone
 from concurrent.futures import CancelledError
-from PIL import Image
 import diagnostics
 from inventory.accounts import validate_uid
 
@@ -124,10 +123,7 @@ class VisionService:
     def start(self,mode,account,count=None,files=None,batch_id=None,account_uid=None):
         if mode not in MODES:raise ValueError('识别模式无效')
         self._base(account,'0'*24)
-        if mode == 'retry':
-            account_uid = validate_uid(account_uid)
-        else:
-            account_uid = validate_uid(account_uid)
+        account_uid = validate_uid(account_uid)
         if mode in ('mouse','gamepad') and (type(count) is not int or not 1<=count<=2000):raise ValueError('请填写1–2000的当前筛选库存数量')
         with self.lock:
             if self.job['running']:raise ValueError('已有识别任务，请等待或取消')
@@ -144,6 +140,7 @@ class VisionService:
                        'saved_at':datetime.now(timezone.utc).isoformat(),'state':'pending','complete':False,
                        'capture_complete':False,'processed':0,'images':[],'records':[]}
                 if mode=='offline':
+                    from PIL import Image
                     if not isinstance(files,list) or not 1<=len(files)<=2000:raise ValueError('请选择图片文件')
                     size=0
                     for index,file in enumerate(files):
@@ -259,7 +256,7 @@ class VisionService:
         checkpoint_thread=threading.Thread(target=checkpoint,name='vision-checkpoint',daemon=True)
         checkpoint_thread.start()
 
-        def update_progress(persist=True):
+        def update_progress():
             processed=counts['processed']
             batch['processed']=processed
             self.job.update(processed=processed,captured=len(existing),queued=work.qsize())
@@ -281,11 +278,9 @@ class VisionService:
             with self.lock:
                 set_image(path.name,{'file':path.name,'records':[],'lines':[],'pending':True,'error':'等待识别'})
                 update_progress()
-            while True:
-                self.check()
-                if worker_errors:raise RuntimeError('识别线程失败：'+str(worker_errors[0]))
-                try:work.put(path,timeout=.1);break
-                except queue.Full:continue
+            self.check()
+            if worker_errors:raise RuntimeError('识别线程失败：'+str(worker_errors[0]))
+            work.put(path)
 
         # Never call one RapidOCR instance concurrently: its detector and
         # recognizer mutate buffers. Two independent engines have bounded CPU
@@ -294,6 +289,7 @@ class VisionService:
         capture_finished=threading.Event()
         if mode not in ('mouse','new','gamepad'):capture_finished.set()
         def recognize(slot):
+            read_batch = None
             try:
                 # Keep the previous single OCR lane while input is active. A
                 # second model initialization/inference must not delay releasing
@@ -312,7 +308,14 @@ class VisionService:
                             engine=VisionEngine(base/'parser')
                         if slot==0:self.engine=engine
                         else:self.extra_engine=engine
-                    try:result=engine.parse(path)
+                    try:
+                        # Keep the input phase single-lane, including inside the parser.
+                        if self.engine_factory:
+                            result=engine.parse(path)
+                        else:
+                            if read_batch is None:
+                                read_batch=engine.for_batch()
+                            result=read_batch(path, parallel=capture_finished.is_set())
                     except Exception as error:
                         diagnostics.failure('截图识别失败');result={'records':[],'error':str(error),'lines':[]}
                     result={**result,'file':path.name}
@@ -372,9 +375,8 @@ class VisionService:
             # OCR while preserving pending evidence. Never let the next job race
             # this job's inference workers.
             for consumer in consumers:
-                while consumer.is_alive():
-                    try:work.put(None,timeout=.1);break
-                    except queue.Full:continue
+                if consumer.is_alive():
+                    work.put(None)
             for consumer in consumers:consumer.join()
             checkpoint_stop.set()
             checkpoint_thread.join()
@@ -387,7 +389,7 @@ class VisionService:
                 for path in sorted((base/'images').glob('*.png')):
                     if path.name not in existing:
                         set_image(path.name,{'file':path.name,'records':[],'lines':[],'error':'尚未识别（任务已停止）','pending':True})
-                update_progress(persist=False)
+                update_progress()
                 batch.update(batch_snapshot())
                 failures=sum(bool(row.get('error')) and not row.get('pending') for row in batch['images'])
                 batch['complete']=bool(batch['mode'] in ('mouse','gamepad') and batch['capture_complete']

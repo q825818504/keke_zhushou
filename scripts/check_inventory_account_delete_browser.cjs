@@ -1,24 +1,10 @@
 // Exercises only temporary account data served by the desktop runtime fixture.
-const {chromium}=require('../desktop/node_modules/playwright');
-const {spawn}=require('node:child_process');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..');
-(async()=>{
-  const server=spawn(path.join(root,'.venv-ocr/Scripts/python.exe'),['scripts/check_inventory_browser_server.py'],{cwd:root,windowsHide:true});
-  let browser;
-  try{
-    const port=await new Promise((resolve,reject)=>{
-      let output='';server.stdout.on('data',part=>{output+=part;if(output.includes('\n'))try{resolve(JSON.parse(output.split('\n')[0]).port);}catch(error){reject(error);}});
-      server.stderr.on('data',part=>process.stderr.write(part));server.once('exit',code=>reject(Error('Fixture exited '+code)));
-    });
-    browser=await chromium.launch({channel:'chrome',headless:true});
-    const page=await browser.newPage({viewport:{width:1380,height:900}}),errors=[];
-    page.on('pageerror',error=>errors.push(error.message));
-    await page.goto('http://127.0.0.1:'+port);
-    if(await page.evaluate(async()=>(await(await fetch('/release/status')).json()).show)){
-      await page.locator('#releaseNotesDialog').waitFor({state:'visible'});await page.locator('#releaseNotesDialog button').click();
-    }
+
+require('./public_page.cjs').check(async({page,errors,open})=>{
+  await open();
     const nav=page.locator('.desktop-sidebar [data-user-route="role-build-plus"]');
     assert.equal(await nav.locator('.role-build-plus').textContent(),'PLUS');
     assert.match(await nav.getAttribute('aria-label'),/角色配装/);
@@ -47,5 +33,4 @@ const root=path.resolve(__dirname,'..');
     await page.screenshot({path:path.join(root,'build/inventory-account-controls-narrow-qa.png'),fullPage:true});
     assert.deepEqual(errors,[]);
     console.log('Account deletion UI passed: correct UID confirmation, cancellation, source alignment, PLUS badge and accessible nav label, complete OCR cleanup, other UID preserved, reload remains deleted.');
-  }finally{if(browser)await browser.close();server.kill();}
-})().catch(error=>{console.error(error);process.exitCode=1;});
+});

@@ -1,24 +1,10 @@
 param([switch]$Refresh)
-$ErrorActionPreference = "Stop"
-$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..")).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
-$origin = "https://wiki.mysqil.com"
-$userAgent = "Mozilla/5.0 (compatible; KekeZhushouLocalImporter/1.0)"
-$timestamp = [DateTime]::UtcNow.ToString("o")
+. (Join-Path $PSScriptRoot "mysqil_catalog.ps1")
 
-function Get-Page([string]$Url) {
-    Invoke-WebRequest -Uri $Url -TimeoutSec 45 -UseBasicParsing -UserAgent $userAgent
-}
-
-function Save-Text([string]$Path, [string]$Text) {
-    $parent = Split-Path -Parent $Path
-    New-Item -ItemType Directory -Force -Path $parent | Out-Null
-    [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false))
-}
-
-$indexResponse = Get-Page "$origin/cassettes/"
+$indexResponse = Get-MysqilPage "$origin/cassettes/"
 if ($indexResponse.StatusCode -ne 200) { throw "Unexpected cassette index status: $($indexResponse.StatusCode)" }
 $indexPath = Join-Path $root "data\mysqil\cassettes\raw\index.html"
-Save-Text $indexPath $indexResponse.Content
+Save-MysqilText $indexPath $indexResponse.Content
 $countMatch = [regex]::Match($indexResponse.Content, '共\s*(\d+)\s*套卡带')
 if (-not $countMatch.Success) { throw "Could not read cassette count from the source index." }
 $expectedCount = [int]$countMatch.Groups[1].Value
@@ -45,16 +31,7 @@ if ($items.Count -ne $expectedCount) {
 $assetTasks = @{}
 foreach ($item in $items) {
     $pagePath = Join-Path $root "data\mysqil\cassettes\$($item.id)\raw\page.html"
-    if ((Test-Path -LiteralPath $pagePath) -and -not $Refresh) {
-        $html = [IO.File]::ReadAllText($pagePath, [Text.Encoding]::UTF8)
-        $downloaded = $false
-    } else {
-        $page = Get-Page $item.source_url
-        if ($page.StatusCode -ne 200) { throw "HTTP $($page.StatusCode): $($item.source_url)" }
-        $html = $page.Content
-        Save-Text $pagePath $html
-        $downloaded = $true
-    }
+    $html, $downloaded = Read-MysqilDetail $pagePath $item.source_url
     $titleMatch = [regex]::Match($html, '(?is)<h1\b[^>]*>(.*?)</h1>')
     if (-not $titleMatch.Success) { throw "No detail title found: $($item.source_url)" }
     $item.name = ([Net.WebUtility]::HtmlDecode([regex]::Replace($titleMatch.Groups[1].Value, '(?is)<[^>]+>', ' ')) -replace '\s+', ' ').Trim()
@@ -123,7 +100,7 @@ $manifest = [ordered]@{
     items = $items
 }
 $rosterPath = Join-Path $root "data\mysqil\cassettes\roster.json"
-Save-Text $rosterPath (ConvertTo-Json -InputObject $manifest -Depth 12)
+Save-MysqilText $rosterPath (ConvertTo-Json -InputObject $manifest -Depth 12)
 $pagesComplete = @($items | Where-Object { Test-Path -LiteralPath (Join-Path $root ($_.raw_page -replace '/', '\')) }).Count
 $imagesComplete = @($assetResults | Where-Object { Test-Path -LiteralPath (Join-Path $root ($_.local_path -replace '/', '\')) }).Count
 if ($pagesComplete -ne $expectedCount -or $imagesComplete -ne ($expectedCount * 3)) { throw "Post-download coverage mismatch: pages=$pagesComplete/$expectedCount images=$imagesComplete/$($expectedCount * 3)." }

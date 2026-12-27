@@ -18,8 +18,11 @@ def apply(window):
         style.configure(name,background=BG,foreground=INK,font=('Microsoft YaHei UI',10))
     style.configure('TButton',padding=(18,9),font=('Microsoft YaHei UI',10))
     header=tk.Frame(window,bg=BG);header.pack(fill='x',padx=32,pady=(24,0))
-    if (assets/'mint-avatar.png').is_file():
-        picture=tk.PhotoImage(file=str(assets/'mint-avatar.png'))
+    image = assets/'mint-avatar.png'
+    if not image.is_file():
+        image = assets.parent/'public/mint-avatar.png'
+    if image.is_file():
+        picture=tk.PhotoImage(file=str(image))
         picture=picture.subsample(max(1,picture.width()//64))
         window._brand_image=picture
         tk.Label(header,image=picture,bg=BG).pack(side='left',padx=(0,14))

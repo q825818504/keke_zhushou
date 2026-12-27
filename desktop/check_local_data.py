@@ -50,7 +50,8 @@ def main():
                 urlopen(Request(url+"/api/characters/save",data=b"{}",method="POST"))
                 raise AssertionError("Public client accepted a write")
             except HTTPError as error:
-                assert error.code == 405
+                # Unauthorized requests stop at the desktop origin/token check.
+                assert error.code == 403
             selected[0] = None
             assert get("/data/knowledge/character_overrides.js") == b"old"
         finally:

@@ -12,7 +12,9 @@ Windows 桌面版：用户端采用联网安装器，管理端保持独立 EXE�
 
 ## 打开页面
 
-直接打开 [index.html](./index.html)。页面由 `index.html`、`styles.css`、`app.js` 和本地知识数据组成，不需要构建步骤。
+直接打开 [index.html](./index.html)，无需构建。共享外观与交互在 `styles.css`、`view.js`，业务入口在 `app.js`。配装共用的界面在 `role_build_view.js`。浏览器维护界面另加载 `editor.css`，该文件不进入桌面用户包。
+
+[界面规范](DESIGN.md)记录导航、动效和辅助功能约定。[第一轮验证记录](docs/refactor-verification.md)包含配队、配装、账号切换及界面动效的检查。[第二轮验证记录](docs/refactor-round2.md)提供完整进程启动、首次配队、冷启动 OCR、连续操作和全工程代码规模的对照数据。
 
 ## 更新 Everness 资料
 

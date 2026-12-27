@@ -2,7 +2,6 @@
 import json
 from pathlib import Path
 
-from update_protocol import atomic_json
 from .accounts import validate_uid
 
 
@@ -73,6 +72,7 @@ class UltraPriorities:
                 roles.pop(str(character_id), None)
             path = self.path_for(uid)
             try:
+                from update_protocol import atomic_json
                 atomic_json(path, {'schema_version': 1, 'account_uid': uid, 'roles': roles})
             except OSError as error:
                 raise ValueError(f'优先级未保存，请检查写入权限和磁盘空间。配置文件位于 {path}') from error

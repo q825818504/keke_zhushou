@@ -245,13 +245,25 @@ function guideRecommendationStatus(team) {
   return mode === "auto" ? "自动配队" : mode === "manual" ? "指定带队" : "仅供参考";
 }
 function renderGuideList() {
-  const records = window.teamGuideStore.all();
-  const recordIds = new Set(records.map(team => team.id));
-  guideSelected = new Set([...guideSelected].filter(id => recordIds.has(id)));
-  const visible = records.filter(t => (guideFilter === "all" || (guideFilter === "active" ? t.editorial?.active !== false : t.editorial?.active === false)) &&
-    [t.source_archetype, ...t.member_character_ids.map(id => guideCharacter(id)?.name || ""), t.editorial?.notes].join(" ").toLowerCase().includes(guideSearch.toLowerCase()));
+  const records = teamTemplateRecords();
+  const grid = $("#guideList"), keyword = guideSearch.toLowerCase();
+  if (grid.cardList?.revision !== records) {
+    const ids = new Set(records.map(team => team.id));
+    guideSelected = new Set([...guideSelected].filter(id => ids.has(id)));
+    grid.searchText = new Map(records.map(team => [team,
+      [team.source_archetype, ...team.member_character_ids.map(id => guideCharacter(id)?.name || ""), team.editorial?.notes].join(" ").toLowerCase()]));
+  }
+  const visible = records.filter(t => (guideFilter === "all" || (guideFilter === "active") === (t.editorial?.active !== false))
+    && grid.searchText.get(t).includes(keyword));
   $("#guideListCount").textContent = visible.length + " / " + records.length + " 套";
-  $("#guideList").innerHTML = visible.map(t => '<article class="guide-saved-card' + (t.id === guideDraft?.id ? " is-active" : "") + (guideSelected.has(t.id) ? " is-bulk-selected" : "") + '"><label class="guide-card-select"><input type="checkbox" data-guide-select-id="' + escapeHtml(t.id) + '" aria-label="选择阵容 ' + escapeHtml(t.source_archetype) + '"' + (guideSelected.has(t.id) ? " checked" : "") + '><span>选择</span></label><button type="button" class="guide-saved-open" data-guide-edit="' + escapeHtml(t.id) + '"><div class="guide-saved-avatars">' + t.member_character_ids.map(id => '<span>' + guideAvatar(id) + '</span>').join("") + '</div><b>' + escapeHtml(t.source_archetype) + '</b><small>' + escapeHtml(t.member_character_ids.map(id => guideCharacter(id)?.name || id).join(" · ")) + '</small><span>' + guideRecommendationStatus(t) + '</span></button><div class="guide-card-tools"><button type="button" data-guide-copy="' + escapeHtml(t.id) + '">复制</button><button type="button" data-guide-toggle="' + escapeHtml(t.id) + '">' + (t.editorial?.active === false ? "启用" : "停用") + '</button><button type="button" data-guide-delete="' + escapeHtml(t.id) + '">删除</button></div></article>').join("") || '<p class="guide-empty">暂无匹配阵容。创建一套，或调整筛选。</p>';
+  const nodes = cardList(grid,visible,t => '<article class="guide-saved-card' + (t.id === guideDraft?.id ? " is-active" : "") + (guideSelected.has(t.id) ? " is-bulk-selected" : "") + '"><label class="guide-card-select"><input type="checkbox" data-guide-select-id="' + escapeHtml(t.id) + '" aria-label="选择阵容 ' + escapeHtml(t.source_archetype) + '"' + (guideSelected.has(t.id) ? " checked" : "") + '><span>选择</span></label><button type="button" class="guide-saved-open" data-guide-edit="' + escapeHtml(t.id) + '"><div class="guide-saved-avatars">' + t.member_character_ids.map(id => '<span>' + guideAvatar(id) + '</span>').join("") + '</div><b>' + escapeHtml(t.source_archetype) + '</b><small>' + escapeHtml(t.member_character_ids.map(id => guideCharacter(id)?.name || id).join(" · ")) + '</small><span>' + guideRecommendationStatus(t) + '</span></button><div class="guide-card-tools"><button type="button" data-guide-copy="' + escapeHtml(t.id) + '">复制</button><button type="button" data-guide-toggle="' + escapeHtml(t.id) + '">' + (t.editorial?.active === false ? "启用" : "停用") + '</button><button type="button" data-guide-delete="' + escapeHtml(t.id) + '">删除</button></div></article>',
+    records,'<p class="guide-empty">暂无匹配阵容。创建一套，或调整筛选。</p>');
+  for (const team of visible) {
+    const node = nodes.get(team), checked = guideSelected.has(team.id);
+    if (node.classList.contains("is-bulk-selected") === checked) continue;
+    node.classList.toggle("is-bulk-selected",checked);
+    node.querySelector("input").checked = checked;
+  }
   updateGuideBulkControls();
 }
 function updateGuideBulkControls() {
@@ -415,7 +427,7 @@ function bindGuideManager() {
         if (!guideDraft.member_character_ids.includes(guideDraft.source_core_character_id)) guideDraft.source_core_character_id = guideDraft.member_character_ids.find(Boolean) || "";
         guideDirty = true; guideSlot = index; renderGuideBoard(); renderGuideRoster();
       }
-      const records = window.teamGuideStore.all();
+      const records = teamTemplateRecords();
       if ("guideEdit" in d && guideCanLeave()) guidePick(records.find(t => t.id === d.guideEdit));
       if ("guideCopy" in d && guideCanLeave()) {
         const record = records.find(t => t.id === d.guideCopy);
@@ -423,7 +435,7 @@ function bindGuideManager() {
         guideDirty = true; renderGuideBoard();
       }
       if ("guideToggle" in d) {
-        const record = records.find(t => t.id === d.guideToggle);
+        const record = cloneData(records.find(t => t.id === d.guideToggle));
         record.editorial = { ...record.editorial, active: record.editorial?.active === false, updated_at: new Date().toISOString() };
         window.teamGuideStore.save(record);
         localChange = true;

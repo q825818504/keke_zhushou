@@ -1,25 +1,16 @@
 const rawCharacterKnowledge = window.characterKnowledge || {};
+function readRoleOverrides(key) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || "{}");
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch { return {}; }
+}
 const roleBasicStorageKey = "keke-role-basics-v1";
-const localRoleBasicOverrides = (() => {
-  try {
-    const value = JSON.parse(localStorage.getItem(roleBasicStorageKey) || "{}");
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  } catch { return {}; }
-})();
 const roleContentStorageKey = "keke-role-content-v1";
-const localRoleContentOverrides = (() => {
-  try {
-    const value = JSON.parse(localStorage.getItem(roleContentStorageKey) || "{}");
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  } catch { return {}; }
-})();
 const roleReactionStorageKey = "keke-role-reaction-enhancements-v1";
-const localRoleReactionOverrides = (() => {
-  try {
-    const value = JSON.parse(localStorage.getItem(roleReactionStorageKey) || "{}");
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  } catch { return {}; }
-})();
+const localRoleBasicOverrides = readRoleOverrides(roleBasicStorageKey);
+const localRoleContentOverrides = readRoleOverrides(roleContentStorageKey);
+const localRoleReactionOverrides = readRoleOverrides(roleReactionStorageKey);
 const roleReactionDrafts = Object.create(null);
 const cloneData = value => value == null ? value : JSON.parse(JSON.stringify(value));
 
@@ -114,6 +105,7 @@ function teamTemplateCoreCounts() {
   return teamTemplateCoreCountCache;
 }
 function invalidateTeamTemplateCache() {
+  if (window.kekeTeamRatings) window.kekeTeamRatings = null;
   teamTemplateRecordsCache = null;
   teamTemplateCoreCountCache = null;
 }
@@ -241,8 +233,11 @@ let userTeamPinnedCoreNames = [...new Set((Array.isArray(userTeamSavedState.pinn
 let userTeamExpandedInvestmentNames = new Set(userTeamPinnedCoreNames);
 let userTeamSelectedCandidateIndex = 0;
 let userTeamGenerated = false;
+let userTeamOutput = null;
 const userRouteLabels = { characters: "角色", team: "自动配队", "arc-drives": "弧盘", cassettes: "空幕", "drive-blocks": "驱动块", "role-build": "角色配装", "role-build-plus": "角色配装 PLUS", "role-build-ultra": "角色配装 Ultra", inventory: "背包数据", "inventory-management": "背包管理", vision: "读取数据" };
 const userTeamElementRing = ["光", "灵", "咒", "暗", "魂", "相"];
+const catalogNumber = new Intl.NumberFormat("zh-CN", {maximumFractionDigits:2});
+const byCharacterName = new Intl.Collator("zh-CN").compare;
 
 function feedbackTone(message) {
   const value = String(message || "");
@@ -269,10 +264,6 @@ function setText(selector, text) {
       element.dataset.tone = feedbackTone(text);
     }
   }
-}
-
-function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 }
 
 function emptyState(message) {
@@ -907,18 +898,31 @@ function openDriveLayoutDb() {
   return driveLayoutDbPromise;
 }
 
+// Reads finish on request success. Writes must wait for transaction commit
+// before touching the localStorage fallback.
+async function driveLayoutTransaction(action, value, label) {
+  const database = await openDriveLayoutDb();
+  const read = action === "get" || action === "getAll";
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction(DRIVE_LAYOUT_STORE, read ? "readonly" : "readwrite");
+    const store = tx.objectStore(DRIVE_LAYOUT_STORE);
+    const request = action === "getAll" ? store.getAll() : store[action](value);
+    if (read) {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || new Error(label + "失败"));
+    } else {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || new Error(label + "失败"));
+      tx.onabort = () => reject(tx.error || new Error(label + "已取消"));
+    }
+  });
+}
+
 async function getDriveLayoutRecord(characterId) {
   try {
-    const database = await openDriveLayoutDb();
-    const record = await new Promise((resolve, reject) => {
-      const request = database.transaction(DRIVE_LAYOUT_STORE, "readonly").objectStore(DRIVE_LAYOUT_STORE).get(characterId);
-      request.onsuccess = () => resolve(request.result || null);
-      request.onerror = () => reject(request.error || new Error("读取摆放图失败"));
-    });
+    const record = await driveLayoutTransaction("get", characterId, "读取摆放图");
     if (record) return record;
-  } catch (error) {
-    // Browsers without usable IndexedDB can fall back to a small data URL in localStorage.
-  }
+  } catch { /* Browsers without IndexedDB can still use small data URLs. */ }
   try {
     const saved = localStorage.getItem(DRIVE_LAYOUT_FALLBACK_PREFIX + characterId);
     return saved ? JSON.parse(saved) : null;
@@ -930,14 +934,7 @@ async function getDriveLayoutRecord(characterId) {
 async function putDriveLayoutRecord(characterId, file) {
   const record = { characterId, blob: file, filename: file.name, mimeType: file.type, updatedAt: new Date().toISOString() };
   try {
-    const database = await openDriveLayoutDb();
-    await new Promise((resolve, reject) => {
-      const transaction = database.transaction(DRIVE_LAYOUT_STORE, "readwrite");
-      transaction.objectStore(DRIVE_LAYOUT_STORE).put(record);
-      transaction.oncomplete = resolve;
-      transaction.onerror = () => reject(transaction.error || new Error("保存摆放图失败"));
-      transaction.onabort = () => reject(transaction.error || new Error("保存摆放图已取消"));
-    });
+    await driveLayoutTransaction("put", record, "保存摆放图");
     localStorage.removeItem(DRIVE_LAYOUT_FALLBACK_PREFIX + characterId);
     return;
   } catch (indexedDbError) {
@@ -958,17 +955,8 @@ async function putDriveLayoutRecord(characterId, file) {
 
 async function deleteDriveLayoutRecord(characterId) {
   try {
-    const database = await openDriveLayoutDb();
-    await new Promise((resolve, reject) => {
-      const transaction = database.transaction(DRIVE_LAYOUT_STORE, "readwrite");
-      transaction.objectStore(DRIVE_LAYOUT_STORE).delete(characterId);
-      transaction.oncomplete = resolve;
-      transaction.onerror = () => reject(transaction.error || new Error("删除摆放图失败"));
-      transaction.onabort = () => reject(transaction.error || new Error("删除摆放图已取消"));
-    });
-  } catch (error) {
-    // Still clear the fallback record below.
-  }
+    await driveLayoutTransaction("delete", characterId, "删除摆放图");
+  } catch { /* Still clear the fallback record below. */ }
   try { localStorage.removeItem(DRIVE_LAYOUT_FALLBACK_PREFIX + characterId); } catch (error) { /* storage may be disabled */ }
 }
 
@@ -976,13 +964,7 @@ window.KekeDriveLayoutStore = {
   async exportAll() {
     const records = [];
     try {
-      const database = await openDriveLayoutDb();
-      const stored = await new Promise((resolve, reject) => {
-        const request = database.transaction(DRIVE_LAYOUT_STORE, "readonly").objectStore(DRIVE_LAYOUT_STORE).getAll();
-        request.onsuccess = () => resolve(request.result || []);
-        request.onerror = () => reject(request.error || new Error("读取本地摆放图失败"));
-      });
-      records.push(...stored);
+      records.push(...(await driveLayoutTransaction("getAll", undefined, "读取本地摆放图") || []));
     } catch { /* The fallback storage is checked below. */ }
     const ids = new Set(records.map(record => record.characterId));
     for (let index = 0; index < localStorage.length; index++) {
@@ -1233,10 +1215,7 @@ function applyCharacter(name, options = {}) {
 function renderCharacterCards() {
   const list = $("#characterList");
   if (!list) return;
-  const entries = Object.entries(characterData).sort(([nameA, a], [nameB, b]) => {
-    const rarityOrder = { S: 0, A: 1, B: 2 };
-    return (rarityOrder[a.rarity] ?? 3) - (rarityOrder[b.rarity] ?? 3) || nameA.localeCompare(nameB, "zh-CN");
-  });
+  const entries = orderedCharacters();
   list.replaceChildren();
   entries.forEach(([name, data], index) => {
     const button = document.createElement("button");
@@ -1288,7 +1267,7 @@ function bindCharacterCards() {
 
 function formatArcDriveStat(value, isPercent) {
   if (value === null || value === undefined || value === "") return "—";
-  const formatted = typeof value === "number" ? new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(value) : String(value);
+  const formatted = typeof value === "number" ? catalogNumber.format(value) : String(value);
   return isPercent && !formatted.endsWith("%") ? `${formatted}%` : formatted;
 }
 
@@ -1296,22 +1275,33 @@ function arcDriveSearchText(item) {
   return [item.name, item.rarity, item.type, item.description, item.overview, item.passive?.title, item.passive?.description_template, ...(item.passive?.rank_descriptions || [])].filter(Boolean).join(" ").toLowerCase();
 }
 
-function filteredArcDrives() {
-  return (arcDriveCatalog.items || []).filter((item) => {
-    if (arcDriveRarityFilter !== "all" && item.rarity !== arcDriveRarityFilter) return false;
-    if (arcDriveTypeFilter !== "all" && item.type !== arcDriveTypeFilter) return false;
-    return !arcDriveSearchQuery || arcDriveSearchText(item).includes(arcDriveSearchQuery);
-  });
+function editorCatalogList({key, attr, label, unit, catalog, filters, query, search, selected, card}) {
+  const list = $("#"+key+"List");
+  if (!list) return selected;
+  const all = catalog.items || [];
+  const criteria = Object.entries(filters).filter(([,value]) => value !== "all");
+  const items = all.filter(item => criteria.every(([k,v]) => item[k] === v) && (!query || search(item).includes(query)));
+  setText("#"+key+"Count", `显示 ${items.length} / ${all.length} ${unit}`);
+  const driver = key === "driverBlock";
+  const next = items.some(item => item.id === selected) ? selected : items[0]?.id || "";
+  const nodes = cardList(list,items,item => {
+    const [image, context, name] = card(item);
+    const icon = image ? `<img src="${escapeHtml(image)}" alt="">` : (label === "弧盘" ? "弧" : label.at(-1));
+    return `<button class="arc-drive-card${driver ? " driver-block-card" : ""}" type="button" data-${attr}-id="${escapeHtml(item.id)}"><span class="arc-drive-card-image">${icon}</span><span class="arc-drive-card-copy"><small>${escapeHtml(context)}</small><b>${escapeHtml(name)}</b></span></button>`;
+  },driver ? selectedDriverBlockQuality : all,emptyState("没有符合条件的"+label));
+  // Drive art and selection follow the displayed tier. For the other catalogs
+  // the original selected item remains highlighted only while it is in view.
+  for (const item of items) markSelected(nodes.get(item),item.id === (driver ? next : selected));
+  return next;
 }
 
 function renderArcDriveList() {
-  const list = $("#arcDriveList");
-  if (!list) return;
-  const items = filteredArcDrives();
-  const count = $("#arcDriveCount");
-  if (count) count.textContent = `显示 ${items.length} / ${(arcDriveCatalog.items || []).length} 件`;
-  list.innerHTML = items.length ? items.map((item) => `<button class="arc-drive-card${item.id === selectedArcDriveId ? " is-active" : ""}" type="button" data-arc-drive-id="${escapeHtml(item.id)}" aria-pressed="${item.id === selectedArcDriveId}"><span class="arc-drive-card-image">${item.image?.local_path ? `<img src="${escapeHtml(item.image.local_path)}" alt="">` : "弧"}</span><span class="arc-drive-card-copy"><small>${escapeHtml(item.rarity)}级 · ${escapeHtml(item.type)}类</small><b>${escapeHtml(item.name)}</b></span></button>`).join("") : emptyState("没有符合条件的弧盘");
-  if (!items.some((item) => item.id === selectedArcDriveId)) selectedArcDriveId = items[0]?.id || "";
+  selectedArcDriveId = editorCatalogList({
+    key:"arcDrive",attr:"arc-drive",label:"弧盘",unit:"件",catalog:arcDriveCatalog,
+    filters:{rarity:arcDriveRarityFilter,type:arcDriveTypeFilter},query:arcDriveSearchQuery,
+    search:arcDriveSearchText,selected:selectedArcDriveId,
+    card:item => [item.image?.local_path,`${item.rarity ?? ""}级 · ${item.type ?? ""}类`,item.name]
+  });
   renderArcDriveDetail();
 }
 
@@ -1372,26 +1362,13 @@ function skyCurtainSearchText(item) {
   ].filter(Boolean).join(" ").toLowerCase();
 }
 
-function filteredSkyCurtains() {
-  return (skyCurtainCatalog.items || []).filter((item) => {
-    if (skyCurtainCategoryFilter !== "all" && item.category !== skyCurtainCategoryFilter) return false;
-    if (skyCurtainElementFilter !== "all" && item.element !== skyCurtainElementFilter) return false;
-    return !skyCurtainSearchQuery || skyCurtainSearchText(item).includes(skyCurtainSearchQuery);
-  });
-}
-
 function renderSkyCurtainList() {
-  const list = $("#skyCurtainList");
-  if (!list) return;
-  const items = filteredSkyCurtains();
-  const count = $("#skyCurtainCount");
-  if (count) count.textContent = `显示 ${items.length} / ${(skyCurtainCatalog.items || []).length} 套`;
-  list.innerHTML = items.length ? items.map((item) => {
-    const image = item.images?.gold?.local_path || "";
-    const context = [item.category, item.element].filter(Boolean).join(" · ");
-    return `<button class="arc-drive-card${item.id === selectedSkyCurtainId ? " is-active" : ""}" type="button" data-sky-curtain-id="${escapeHtml(item.id)}" aria-pressed="${item.id === selectedSkyCurtainId}"><span class="arc-drive-card-image">${image ? `<img src="${escapeHtml(image)}" alt="">` : "幕"}</span><span class="arc-drive-card-copy"><small>${escapeHtml(context || "空幕套装")}</small><b>${escapeHtml(item.name)}</b></span></button>`;
-  }).join("") : emptyState("没有符合条件的空幕");
-  if (!items.some((item) => item.id === selectedSkyCurtainId)) selectedSkyCurtainId = items[0]?.id || "";
+  selectedSkyCurtainId = editorCatalogList({
+    key:"skyCurtain",attr:"sky-curtain",label:"空幕",unit:"套",catalog:skyCurtainCatalog,
+    filters:{category:skyCurtainCategoryFilter,element:skyCurtainElementFilter},query:skyCurtainSearchQuery,
+    search:skyCurtainSearchText,selected:selectedSkyCurtainId,
+    card:item => [item.images?.gold?.local_path,[item.category,item.element].filter(Boolean).join(" · ") || "空幕套装",item.name]
+  });
   renderSkyCurtainDetail();
 }
 
@@ -1429,7 +1406,7 @@ function initSkyCurtainCatalog() {
 function formatDriverBlockValue(value, isPercent = false) {
   if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
-  const formatted = Number.isFinite(number) ? new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(number) : String(value);
+  const formatted = Number.isFinite(number) ? catalogNumber.format(number) : String(value);
   return `${formatted}${isPercent ? "%" : ""}`;
 }
 
@@ -1442,25 +1419,18 @@ function driverBlockSearchText(item) {
   return [item.name, item.model, item.shape, item.source_index_label, ...(item.qualities ? Object.keys(item.qualities) : []), ...tierText].filter(Boolean).join(" ").toLowerCase();
 }
 
-function filteredDriverBlocks() {
-  return (driverBlockCatalog.items || []).filter((item) => {
-    if (driverBlockModelFilter !== "all" && item.model !== driverBlockModelFilter) return false;
-    return !driverBlockSearchQuery || driverBlockSearchText(item).includes(driverBlockSearchQuery);
-  });
-}
-
 function renderDriverBlockList() {
-  const list = $("#driverBlockList");
-  if (!list) return;
-  const items = filteredDriverBlocks();
-  if (!items.some((item) => item.id === selectedDriverBlockId)) selectedDriverBlockId = items[0]?.id || "";
-  const count = $("#driverBlockCount");
-  if (count) count.textContent = `显示 ${items.length} / ${(driverBlockCatalog.items || []).length} 种形状 · 每种 3 档`;
-  list.innerHTML = items.length ? items.map((item) => {
-    const tier = item.qualities?.[selectedDriverBlockQuality] || item.qualities?.gold;
-    const image = tier?.images?.[selectedDriverBlockQuality]?.local_path || tier?.images?.gold?.local_path || "";
-    return `<button class="arc-drive-card driver-block-card${item.id === selectedDriverBlockId ? " is-active" : ""}" type="button" data-driver-block-id="${escapeHtml(item.id)}" aria-pressed="${item.id === selectedDriverBlockId}"><span class="arc-drive-card-image">${image ? `<img src="${escapeHtml(image)}" alt="">` : "块"}</span><span class="arc-drive-card-copy"><small>${escapeHtml(item.model)} · ${escapeHtml(item.shape || `${item.grid_count} 格`)}</small><b>${escapeHtml(item.name || "驱动块")}</b></span></button>`;
-  }).join("") : emptyState("没有符合条件的驱动块");
+  const quality = selectedDriverBlockQuality;
+  selectedDriverBlockId = editorCatalogList({
+    key:"driverBlock",attr:"driver-block",label:"驱动块",unit:"种形状 · 每种 3 档",catalog:driverBlockCatalog,
+    filters:{model:driverBlockModelFilter},query:driverBlockSearchQuery,
+    search:driverBlockSearchText,selected:selectedDriverBlockId,
+    card(item) {
+      const tier = item.qualities?.[quality] || item.qualities?.gold;
+      return [tier?.images?.[quality]?.local_path || tier?.images?.gold?.local_path,
+        `${item.model ?? ""} · ${item.shape || item.grid_count + " 格"}`,item.name || "驱动块"];
+    }
+  });
   renderDriverBlockDetail();
 }
 
@@ -1552,6 +1522,9 @@ function showEncyclopediaCategory(kind) {
   const hasSkyCurtainCatalog = kind === "cassettes";
   const hasDriverBlockCatalog = kind === "drive-blocks";
   const hasCatalog = hasArcDriveCatalog || hasSkyCurtainCatalog || hasDriverBlockCatalog;
+  if (hasArcDriveCatalog && !$("#arcDriveList").childElementCount) initArcDriveCatalog();
+  if (hasSkyCurtainCatalog && !$("#skyCurtainList").childElementCount) initSkyCurtainCatalog();
+  if (hasDriverBlockCatalog && !$("#driverBlockList").childElementCount) initDriverBlockCatalog();
   $$("[data-nav]").forEach((item) => item.classList.remove("is-active"));
   $("#encyclopediaNavTrigger")?.classList.add("is-active");
   $$("[data-encyclopedia-kind]").forEach((item) => item.classList.toggle("is-active", item.dataset.encyclopediaKind === kind));
@@ -1568,98 +1541,55 @@ function showEncyclopediaCategory(kind) {
   setText("#encyclopediaCount", hasArcDriveCatalog ? `${(arcDriveCatalog.items || []).length} 件本地资料` : hasSkyCurtainCatalog ? `${(skyCurtainCatalog.items || []).length} 套本地资料` : hasDriverBlockCatalog ? `${(driverBlockCatalog.items || []).length} 种形状 · ${driverBlockCatalog.page_count || 0} 档品质` : "资料待接入");
   setText("#encyclopediaDescription", hasArcDriveCatalog ? "浏览弧盘属性、等级成长与调弧效果。" : hasSkyCurtainCatalog ? "浏览空幕套装效果、可能词条与品质图片。" : hasDriverBlockCatalog ? "查看驱动块形状、三档品质成长、4 槽随机词条与来源机制说明。" : `${label}分类入口已建立；本地资料接入后会在这里展示。`);
   setText("#emptyCategoryTitle", label);
+  revealChange($("#encyclopediaView"));
 }
 
-function bindArcDriveCatalog() {
-  $("#arcDriveSearch")?.addEventListener("input", (event) => {
-    arcDriveSearchQuery = event.target.value.trim().toLowerCase();
-    renderArcDriveList();
+function bindEditorCatalogs() {
+  const editor = $("#encyclopediaView");
+  if (!editor) return;
+  editor.addEventListener("input", ({target}) => {
+    const query = target.value?.trim().toLowerCase();
+    switch (target.id) {
+      case "arcDriveSearch": arcDriveSearchQuery=query; return renderArcDriveList();
+      case "skyCurtainSearch": skyCurtainSearchQuery=query; return renderSkyCurtainList();
+      case "driverBlockSearch": driverBlockSearchQuery=query; return renderDriverBlockList();
+    }
   });
-  $$('[data-arc-rarity]').forEach((button) => button.addEventListener("click", () => {
-    arcDriveRarityFilter = button.dataset.arcRarity;
-    $$('[data-arc-rarity]').forEach((item) => item.classList.toggle("is-active", item === button));
-    renderArcDriveList();
-  }));
-  $$('[data-arc-type]').forEach((button) => button.addEventListener("click", () => {
-    arcDriveTypeFilter = button.dataset.arcType;
-    $$('[data-arc-type]').forEach((item) => item.classList.toggle("is-active", item === button));
-    renderArcDriveList();
-  }));
-  $("#arcDriveList")?.addEventListener("click", (event) => {
-    const card = event.target.closest("[data-arc-drive-id]");
-    if (!card) return;
-    selectedArcDriveId = card.dataset.arcDriveId;
-    selectedArcDriveLevel = 80;
-    selectedArcDriveRank = 1;
-    renderArcDriveList();
+  const actions = {
+    "arc-rarity": value => { arcDriveRarityFilter=value; renderArcDriveList(); },
+    "arc-type": value => { arcDriveTypeFilter=value; renderArcDriveList(); },
+    "sky-category": value => { skyCurtainCategoryFilter=value; renderSkyCurtainList(); },
+    "sky-element": value => { skyCurtainElementFilter=value; renderSkyCurtainList(); },
+    "driver-model": value => { driverBlockModelFilter=value; renderDriverBlockList(); }
+  };
+  editor.addEventListener("click", ({target}) => {
+    const button = target.closest("button");
+    if (!button) return;
+    for (const [attr,apply] of Object.entries(actions)) {
+      const value = button.getAttribute("data-"+attr);
+      if (value === null) continue;
+      for (const item of $$("[data-"+attr+"]",editor)) markSelected(item,item===button);
+      return apply(value);
+    }
+    const data=button.dataset;
+    if (data.arcDriveId) {
+      selectedArcDriveId=data.arcDriveId; selectedArcDriveLevel=80; selectedArcDriveRank=1; renderArcDriveList();
+    } else if (data.skyCurtainId) {
+      selectedSkyCurtainId=data.skyCurtainId; selectedSkyCurtainQuality="gold"; renderSkyCurtainList();
+    } else if (data.driverBlockId || data.driverQuality) {
+      if (data.driverBlockId) selectedDriverBlockId=data.driverBlockId;
+      selectedDriverBlockQuality=data.driverQuality || "gold"; selectedDriverBlockLevel=20; renderDriverBlockList();
+    } else if (data.arcRank) {
+      selectedArcDriveRank=Number(data.arcRank); renderArcDriveDetail();
+    } else if (data.skyQuality) {
+      selectedSkyCurtainQuality=data.skyQuality; renderSkyCurtainDetail();
+    } else return;
+    revealChange($(".catalog-panel:not([hidden]) .arc-drive-detail",editor));
   });
-  $("#arcDriveDetail")?.addEventListener("change", (event) => {
-    if (event.target.id !== "arcDriveLevel") return;
-    selectedArcDriveLevel = Number(event.target.value);
+  $("#arcDriveDetail")?.addEventListener("change", ({target}) => {
+    if (target.id !== "arcDriveLevel") return;
+    selectedArcDriveLevel = Number(target.value);
     renderArcDriveDetail();
-  });
-  $("#arcDriveDetail")?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-arc-rank]");
-    if (!button) return;
-    selectedArcDriveRank = Number(button.dataset.arcRank);
-    renderArcDriveDetail();
-  });
-}
-
-function bindSkyCurtainCatalog() {
-  $("#skyCurtainSearch")?.addEventListener("input", (event) => {
-    skyCurtainSearchQuery = event.target.value.trim().toLowerCase();
-    renderSkyCurtainList();
-  });
-  $$('[data-sky-category]').forEach((button) => button.addEventListener("click", () => {
-    skyCurtainCategoryFilter = button.dataset.skyCategory;
-    $$('[data-sky-category]').forEach((item) => item.classList.toggle("is-active", item === button));
-    renderSkyCurtainList();
-  }));
-  $$('[data-sky-element]').forEach((button) => button.addEventListener("click", () => {
-    skyCurtainElementFilter = button.dataset.skyElement;
-    $$('[data-sky-element]').forEach((item) => item.classList.toggle("is-active", item === button));
-    renderSkyCurtainList();
-  }));
-  $("#skyCurtainList")?.addEventListener("click", (event) => {
-    const card = event.target.closest("[data-sky-curtain-id]");
-    if (!card) return;
-    selectedSkyCurtainId = card.dataset.skyCurtainId;
-    selectedSkyCurtainQuality = "gold";
-    renderSkyCurtainList();
-  });
-  $("#skyCurtainDetail")?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-sky-quality]");
-    if (!button) return;
-    selectedSkyCurtainQuality = button.dataset.skyQuality;
-    renderSkyCurtainDetail();
-  });
-}
-
-function bindDriverBlockCatalog() {
-  $("#driverBlockSearch")?.addEventListener("input", (event) => {
-    driverBlockSearchQuery = event.target.value.trim().toLowerCase();
-    renderDriverBlockList();
-  });
-  $$('[data-driver-model]').forEach((button) => button.addEventListener("click", () => {
-    driverBlockModelFilter = button.dataset.driverModel;
-    $$('[data-driver-model]').forEach((item) => item.classList.toggle("is-active", item === button));
-    renderDriverBlockList();
-  }));
-  $("#driverBlockList")?.addEventListener("click", (event) => {
-    const card = event.target.closest("[data-driver-block-id]");
-    if (!card) return;
-    selectedDriverBlockId = card.dataset.driverBlockId;
-    selectedDriverBlockQuality = "gold";
-    selectedDriverBlockLevel = 20;
-    renderDriverBlockList();
-  });
-  $("#driverBlockDetail")?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-driver-quality]");
-    if (!button) return;
-    selectedDriverBlockQuality = button.dataset.driverQuality;
-    selectedDriverBlockLevel = 20;
-    renderDriverBlockList();
   });
   $("#driverBlockDetail")?.addEventListener("input", (event) => {
     if (event.target.id !== "driverBlockLevel") return;
@@ -1768,6 +1698,7 @@ function bindSave() {
     }
     if (knowledge.recommended?.terminal_puzzle && puzzlePlan) knowledge.recommended.terminal_puzzle = JSON.parse(JSON.stringify(puzzlePlan));
     if (!window.CharacterRecommendations.save(knowledge)) {
+      setText("#recommendationStatus", "保存失败");
       notify("推荐保存失败，修改仍保留在编辑器中");
       return;
     }
@@ -1781,19 +1712,12 @@ function bindSave() {
       syncCharacterReactionEnhancements(knowledge.id, reactionEnhancements, name);
     } catch { notify("浏览器存储不可用，角色资料没有保存"); return; }
 
-    const original = allKnowledge[knowledge.id];
-    if (original) {
-      original.name = name;
-      original.basic = { ...(original.basic || {}), ...patch.basic };
-      if (Object.prototype.hasOwnProperty.call(contentPatch, "skills")) original.skills = cloneData(contentPatch.skills);
-      if (Object.prototype.hasOwnProperty.call(contentPatch, "awakenings")) original.awakenings = cloneData(contentPatch.awakenings);
-      if (Object.prototype.hasOwnProperty.call(contentPatch, "resonance")) original.resonance = cloneData(contentPatch.resonance);
+    for (const record of [allKnowledge[knowledge.id],knowledge]) {
+      if (!record) continue;
+      record.name = name;
+      record.basic = { ...(record.basic || {}), ...patch.basic };
+      for (const [key,value] of Object.entries(contentPatch)) record[key] = cloneData(value);
     }
-    knowledge.name = name;
-    knowledge.basic = { ...(knowledge.basic || {}), ...patch.basic };
-    if (Object.prototype.hasOwnProperty.call(contentPatch, "skills")) knowledge.skills = cloneData(contentPatch.skills);
-    if (Object.prototype.hasOwnProperty.call(contentPatch, "awakenings")) knowledge.awakenings = cloneData(contentPatch.awakenings);
-    if (Object.prototype.hasOwnProperty.call(contentPatch, "resonance")) knowledge.resonance = cloneData(contentPatch.resonance);
     data.rarity = patch.basic.rarity || "—";
     data.element = patch.basic.element || "—";
     data.cassetteType = patch.basic.cassette_type || "—";
@@ -1827,15 +1751,13 @@ function bindSave() {
         const existing = window.characterOverrides.characters[knowledge.id] || {};
         window.characterOverrides.characters[knowledge.id] = { ...existing, name, basic: { ...(existing.basic || {}), ...patch.basic }, ...contentPatch, reaction_enhancements: cloneData(reactionEnhancements), recommended: JSON.parse(JSON.stringify(knowledge.recommended || {})) };
         syncCharacterReactionEnhancements(knowledge.id, reactionEnhancements, name);
-        delete localRoleBasicOverrides[knowledge.id];
-        delete localRoleContentOverrides[knowledge.id];
-        delete localRoleReactionOverrides[knowledge.id];
-        if (Object.keys(localRoleBasicOverrides).length) localStorage.setItem(roleBasicStorageKey, JSON.stringify(localRoleBasicOverrides));
-        else localStorage.removeItem(roleBasicStorageKey);
-        if (Object.keys(localRoleContentOverrides).length) localStorage.setItem(roleContentStorageKey, JSON.stringify(localRoleContentOverrides));
-        else localStorage.removeItem(roleContentStorageKey);
-        if (Object.keys(localRoleReactionOverrides).length) localStorage.setItem(roleReactionStorageKey, JSON.stringify(localRoleReactionOverrides));
-        else localStorage.removeItem(roleReactionStorageKey);
+        const stores = [[roleBasicStorageKey, localRoleBasicOverrides], [roleContentStorageKey, localRoleContentOverrides],
+          [roleReactionStorageKey, localRoleReactionOverrides]];
+        for (const [,overrides] of stores) delete overrides[knowledge.id];
+        for (const [key,overrides] of stores) {
+          if (Object.keys(overrides).length) localStorage.setItem(key, JSON.stringify(overrides));
+          else localStorage.removeItem(key);
+        }
         persisted = true;
         window.CharacterRecommendations.clearPersistedCharacter(knowledge.id);
       }
@@ -1890,12 +1812,7 @@ renderCharacterCards();
 bindCharacterCards();
 bindNavigation();
 bindEncyclopediaNavigation();
-initArcDriveCatalog();
-bindArcDriveCatalog();
-initSkyCurtainCatalog();
-bindSkyCurtainCatalog();
-initDriverBlockCatalog();
-bindDriverBlockCatalog();
+bindEditorCatalogs();
 bindSearch();
 bindBasicPreview();
 bindSave();
@@ -1905,7 +1822,7 @@ bindMisc();
 bindDriveLayoutUpload();
 bindUserExperience();
 window.KekeAdminBridge?.bindDialog();
-showUserExperience();
+showUserExperience({initial:true});
 applyCharacter(selectedCharacter);
 if (window.location?.hash === "#team") showUserRoute("team");
 
@@ -1959,11 +1876,14 @@ function updateUserCultivationTarget(input, knowledge) {
   if (list) list.innerHTML = userMaterialListMarkup(entries);
 }
 
+function orderedCharacters() {
+  const rarity = {S:0, A:1, B:2};
+  return Object.entries(characterData).sort(([nameA, a], [nameB, b]) =>
+    (rarity[a.rarity] ?? 3) - (rarity[b.rarity] ?? 3) || byCharacterName(nameA, nameB));
+}
+
 function userCharacterEntries() {
-  const entries = Object.entries(characterData).sort(([nameA, a], [nameB, b]) => {
-    const rarityOrder = { S: 0, A: 1, B: 2 };
-    return (rarityOrder[a.rarity] ?? 3) - (rarityOrder[b.rarity] ?? 3) || nameA.localeCompare(nameB, "zh-CN");
-  });
+  const entries = orderedCharacters();
   return entries.filter(([name, data]) => {
     if (!userCharacterSearchQuery) return true;
     return [name, data.role, data.element, data.sourcePosition].filter(Boolean).join(" ").toLowerCase().includes(userCharacterSearchQuery);
@@ -1975,33 +1895,32 @@ function userCarouselNormalize(index, length) {
 }
 
 function userCarouselSetPosition(animate = true) {
-  const viewport = $("#userCharacterCarouselViewport");
   const track = $("#userCharacterCarouselTrack");
-  const firstCard = track?.querySelector(".user-character-card");
-  if (!viewport || !track || !firstCard) return;
-  const cardWidth = firstCard.offsetWidth;
-  const gap = Number.parseFloat(getComputedStyle(track).gap) || 12;
-  const offset = viewport.clientWidth / 2 - (userCarouselCursor * (cardWidth + gap) + cardWidth / 2) + userCarouselDragOffset;
-  if (animate) track.style.removeProperty("transition");
-  else track.style.transition = "none";
-  track.style.transform = `translate3d(${offset}px, 0, 0)`;
-  if (!animate) window.requestAnimationFrame(() => {
-    if (!userCarouselDrag && track.isConnected) track.style.removeProperty("transition");
-  });
+  if (!track) return;
+  if (!animate) track.style.transition = "none";
+  // Card and gap sizes live in CSS. Resizing never needs a JS layout pass.
+  track.style.transform = `translate3d(calc(${userCarouselDragOffset}px - ${userCarouselCursor} * (var(--card-width) + var(--gap))),0,0)`;
+  if (!animate && !userCarouselDrag) {
+    // Commit an instantaneous wrap to the identical card before the next step.
+    if (track.dataset.positioned) void track.offsetWidth;
+    track.dataset.positioned = "true";
+    track.style.removeProperty("transition");
+  } else if (animate) track.style.removeProperty("transition");
 }
 
 function userCarouselUpdateActive(entries) {
   const track = $("#userCharacterCarouselTrack");
   if (!track || !entries.length) return;
-  track.querySelectorAll("[data-user-character]").forEach((card) => {
-    const position = Number(card.dataset.carouselPosition);
-    const isActive = position === userCarouselCursor;
-    const isNear = Math.abs(position - userCarouselCursor) <= 2;
-    card.classList.toggle("is-active", isActive);
-    card.classList.toggle("is-near", !isActive && isNear);
-    card.setAttribute("aria-pressed", String(isActive));
-  });
-
+  for (const card of $$(".is-active,.is-near",track)) {
+    markSelected(card,false);
+    card.classList.remove("is-near");
+  }
+  const cards = track.children;
+  for (let i = userCarouselCursor-2; i <= userCarouselCursor+2; i++) {
+    if (!cards[i]) continue;
+    if (i === userCarouselCursor) markSelected(cards[i],true);
+    else cards[i].classList.add("is-near");
+  }
 }
 
 function renderUserCharacterRail() {
@@ -2026,16 +1945,16 @@ function renderUserCharacterRail() {
     </button>`).join("");
   rail.innerHTML = `<button class="user-carousel-arrow pressable" type="button" data-user-carousel="prev" aria-label="上一个角色"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14.5 5-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="user-character-carousel-viewport" id="userCharacterCarouselViewport"><div class="user-character-carousel-track" id="userCharacterCarouselTrack">${cards}</div></div><button class="user-carousel-arrow pressable" type="button" data-user-carousel="next" aria-label="下一个角色"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9.5 5 7 7-7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
   rail.querySelectorAll("[data-user-carousel]").forEach(button => { button.disabled = entries.length < 2; });
-  window.requestAnimationFrame(() => {
-    userCarouselSetPosition(false);
-    userCarouselUpdateActive(entries);
-  });
+  userCarouselSetPosition(false);
+  userCarouselUpdateActive(entries);
 }
 
 function userCarouselCommit(entries, cursor) {
   const [name] = entries[userCarouselNormalize(cursor, entries.length)];
   applyCharacter(name, { skipUserRail: true, silent: true });
   userCarouselUpdateActive(entries);
+  revealChange($("#userHeroCard .user-hero-copy"));
+  revealChange($("#userHeroCard .user-hero-art"), 12, 0);
 }
 
 function userCarouselMove(direction) {
@@ -2059,25 +1978,6 @@ function userCarouselMove(direction) {
   userCarouselCommit(entries, userCarouselCursor);
 }
 
-function userCarouselMoveTo(position) {
-  const entries = userCharacterEntries();
-  if (entries.length < 2) return;
-  const targetIndex = userCarouselNormalize(Number(position), entries.length);
-  const currentIndex = userCarouselNormalize(userCarouselCursor, entries.length);
-  let delta = targetIndex - currentIndex;
-  if (delta > entries.length / 2) delta -= entries.length;
-  if (delta < -entries.length / 2) delta += entries.length;
-  if (!delta) return;
-  if (Math.abs(delta) === 1) {
-    userCarouselMove(Math.sign(delta));
-    return;
-  }
-  userCarouselCursor = userCharacterSearchQuery ? targetIndex : entries.length + targetIndex;
-  userCarouselDragOffset = 0;
-  userCarouselSetPosition(true);
-  userCarouselCommit(entries, userCarouselCursor);
-}
-
 function userCarouselSelectCard(name) {
   const entries = userCharacterEntries();
   if (entries.length < 2 || !name) return;
@@ -2096,6 +1996,7 @@ function bindUserCarouselPointer() {
   const finish = (event) => {
     if (!userCarouselDrag || event.pointerId !== userCarouselDrag.pointerId) return;
     const drag = userCarouselDrag;
+    if (drag.frame) cancelAnimationFrame(drag.frame);
     const dx = event.clientX - drag.startX;
     const elapsed = Math.max(1, performance.now() - drag.startTime);
     const velocity = (dx / elapsed) * 1000;
@@ -2133,7 +2034,11 @@ function bindUserCarouselPointer() {
     if (Math.abs(dx) < 8 && !userCarouselDrag.moved) return;
     userCarouselDrag.moved = true;
     userCarouselDragOffset = dx;
-    userCarouselSetPosition(false);
+    const drag = userCarouselDrag;
+    if (!drag.frame) drag.frame = requestAnimationFrame(() => {
+      drag.frame = 0;
+      if (userCarouselDrag === drag) userCarouselSetPosition(false);
+    });
   });
   rail.addEventListener("pointerup", finish);
   rail.addEventListener("pointercancel", finish);
@@ -2247,7 +2152,7 @@ function renderUserConstellation(knowledge) {
 function renderUserTabPanel(knowledge) {
   const panel = $("#userTabPanel");
   if (!panel || !knowledge) return;
-  $$('[data-user-tab]').forEach((button) => button.classList.toggle('is-active', button.dataset.userTab === userActiveTab));
+  $$("[data-user-tab]").forEach(button => markSelected(button, button.dataset.userTab === userActiveTab));
   panel.innerHTML = userActiveTab === "skills" ? renderUserSkills(knowledge) : userActiveTab === "constellation" ? renderUserConstellation(knowledge) : userActiveTab === "build" ? renderUserBuild(knowledge) : userActiveTab === "cultivation" ? renderUserCultivation(knowledge) : renderUserOverview(knowledge);
 }
 
@@ -2258,7 +2163,7 @@ function renderUserExperience(knowledge) {
   renderUserTabPanel(knowledge);
 }
 
-function showUserExperience() {
+function showUserExperience(options = {}) {
   if (guideDirty && !guideCanLeave()) return;
   guideDirty = false;
   $("#guideManagerView").hidden = true;
@@ -2274,7 +2179,8 @@ function showUserExperience() {
   $$('[data-nav]').forEach((item) => item.classList.remove('is-active'));
   $("#encyclopediaNavTrigger")?.classList.remove('is-active');
   $$('[data-encyclopedia-kind]').forEach((item) => item.classList.remove('is-active'));
-  renderUserRouteView("characters");
+  if (!options.initial) renderUserRouteView("characters");
+  else activateUserPanel("characters");
 }
 
 function bindUserExperience() {
@@ -2299,19 +2205,15 @@ function bindUserExperience() {
     userCarouselSelectCard(card.dataset.userCharacter);
   });
   bindUserCarouselPointer();
-  window.addEventListener("resize", () => userCarouselSetPosition(false), { passive: true });
-  $("#userTabNav")?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-user-tab]");
+  $("#userCharactersRoute")?.addEventListener("click", ({target}) => {
+    const button = target.closest("[data-user-tab],[data-user-action]");
     if (!button) return;
-    userActiveTab = button.dataset.userTab;
+    userActiveTab = button.dataset.userAction || button.dataset.userTab;
     renderUserTabPanel(activeKnowledge);
-  });
-  $("#userTabPanel")?.addEventListener("click", (event) => {
-    const action = event.target.closest("[data-user-action]");
-    if (!action) return;
-    userActiveTab = action.dataset.userAction;
-    renderUserTabPanel(activeKnowledge);
-    $("#userTabNav")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    revealChange($("#userTabPanel"));
+    if (button.dataset.userAction) $("#userTabNav")?.scrollIntoView({
+      behavior:reducedMotion() ? "instant" : "smooth", block:"center"
+    });
   });
   $("#userTabPanel")?.addEventListener("input", (event) => {
     if (event.target.id === "userTargetLevel") updateUserCultivationTarget(event.target, activeKnowledge);
@@ -2336,13 +2238,6 @@ function bindUserExperience() {
       return;
     }
     if (event.target.id === "userTargetLevel") return;
-  });
-  $("#userHeroCard")?.addEventListener("click", (event) => {
-    const action = event.target.closest("[data-user-action]");
-    if (!action) return;
-    userActiveTab = action.dataset.userAction;
-    renderUserTabPanel(activeKnowledge);
-    $("#userTabNav")?.scrollIntoView({ behavior: "smooth", block: "center" });
   });
   $("#userAdminButton")?.addEventListener("click", showRoleManagement);
   bindUserRouteNavigation();
@@ -2439,12 +2334,16 @@ function userTeamEligibleMembers(team) {
 // For an open slot keep only the strongest legal rotation per unordered group of
 // four. Disjointness depends only on that group. A locked slot filters by lead FIRST
 // so another rotation can never hide the requested one, even on the same roster.
-function userTeamCollectPlans(coreName, blockedNames = new Set(), records = null, engine = null) {
+function userTeamCollectPlans(coreName, blockedNames = new Set(), records = null, engine = null, indexed = false) {
   const available = new Set(userTeamAvailableNames().filter(name => !blockedNames.has(name)));
   if (coreName && !available.has(coreName)) return [];
   const templates = records || teamTemplateRecords();
   const core = coreName ? characterData[coreName] : null;
   const model = engine || userTeamMechanics();
+  // Only the desktop's exact unedited configuration has compiled neutral scores.
+  const ranks = indexed && window.kekeTeamRatings && !window.teamGuideStore && templates === teamTemplateKnowledge.teams &&
+    ![localRoleBasicOverrides,localRoleContentOverrides,localRoleReactionOverrides].some(map=>Object.keys(map).length)
+    ? window.kekeTeamRatings : null;
   const best = new Map();
   for (let i = 0; i < templates.length; i++) {
     const team = templates[i];
@@ -2454,7 +2353,12 @@ function userTeamCollectPlans(coreName, blockedNames = new Set(), records = null
     const lead = userTeamNameById[team.source_core_character_id];
     const kind = userTeamRoleKind(characterData[lead]);
     if (!coreName && window.KekeTeamMechanics.leadMode(team.source_core_character_id,kind,team.member_character_ids) !== "auto") continue;
-    const mechanics = model.analyze(team);
+    const rank = ranks?.[i];
+    const basic = rank && rank[0] === team.id && !team.member_character_ids.some(id => {
+      const personal = userTeamInvestmentByCharacterId[id];
+      return personal?.resonance || personal?.hasSignatureArc;
+    });
+    const mechanics = basic ? {indexed:true, valid:true, priority:rank[1], quality:rank[2], investment:0} : model.analyze(team);
     if (!mechanics.valid) continue;
     const candidate = {
       coreName:lead, coreKind:kind, memberNames:names, priority:mechanics.priority,
@@ -2469,13 +2373,25 @@ function userTeamCollectPlans(coreName, blockedNames = new Set(), records = null
   return [...best.values()].sort(userTeamPlanOrder);
 }
 
+function userTeamDetails(plans, engine) {
+  for (const plan of plans) if (plan.mechanics.indexed) {
+    const mechanics = engine.analyze(plan.sourceRecord);
+    Object.assign(plan,{mechanics, profile:mechanics.profile, primaryReaction:mechanics.primary, counts:mechanics.counts});
+  }
+  return plans;
+}
+
 function userTeamBuildPlans(coreName, blockedNames = new Set(), limit = 3) {
-  return coreName ? userTeamCollectPlans(coreName, blockedNames).slice(0, Math.max(0,limit)) : [];
+  if (!coreName) return [];
+  const engine = userTeamMechanics();
+  const candidates = userTeamCollectPlans(coreName, blockedNames, null, engine, true);
+  return userTeamDetails(candidates.slice(0, Math.max(0,limit)),engine);
 }
 
 function userTeamRecommendPlans(lockedCoreName = "", blockedNames = new Set(), limit = 3) {
   if (lockedCoreName) return userTeamBuildPlans(lockedCoreName, blockedNames, limit);
-  const candidates = userTeamCollectPlans("", blockedNames);
+  const engine = userTeamMechanics();
+  const candidates = userTeamCollectPlans("", blockedNames, null, engine, true);
   // Diversify only within the same strength class and a narrow quality window.
   const leads = new Set(), chosen = [];
   while (chosen.length < limit && candidates.length) {
@@ -2486,7 +2402,7 @@ function userTeamRecommendPlans(lockedCoreName = "", blockedNames = new Set(), l
     leads.add(pick.coreName);
     chosen.push(pick);
   }
-  return chosen;
+  return userTeamDetails(chosen,engine);
 }
 
 function userTeamMissingForCores(coreNames, records, engine = userTeamMechanics(), locked = false, blocked = new Set()) {
@@ -2516,6 +2432,37 @@ function userTeamGroupOrder(a, b) {
     || (a.third?.maintenanceIndex || 0) - (b.third?.maintenanceIndex || 0);
 }
 
+// Bits identify plans, never characters. A pool can span any number of words.
+// Build the inverse index once, then intersect four exclusions per roster.
+function userTeamCompatible(pool) {
+  const width = Math.ceil(pool.length / 32);
+  const occupied = new Map();
+  pool.forEach(({memberNames}, i) => {
+    for (const name of memberNames) {
+      if (!occupied.has(name)) occupied.set(name, new Uint32Array(width));
+      occupied.get(name)[i >>> 5] |= 1 << (i & 31);
+    }
+  });
+  return (plan, start = 0) => {
+    const mask = new Uint32Array(width);
+    if (start >= pool.length) return mask;
+    mask.fill(0xffffffff, start >>> 5);
+    mask[start >>> 5] <<= start & 31;
+    mask[width-1] &= 0xffffffff >>> (-pool.length & 31);
+    for (const name of plan.memberNames) {
+      const blocked = occupied.get(name);
+      if (blocked) for (let i = 0; i < width; i++) mask[i] &= ~blocked[i];
+    }
+    return mask;
+  };
+}
+
+function userTeamBitCount(bits) {
+  bits -= (bits >>> 1) & 0x55555555;
+  bits = (bits & 0x33333333) + ((bits >>> 2) & 0x33333333);
+  return (((bits + (bits >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+}
+
 function userTeamRecommendGroups(teamCount, lockedCoreNames, limit, blockedNames) {
   const locked = lockedCoreNames.length;
   const available = userTeamAvailableNames().filter(name => !blockedNames.has(name));
@@ -2526,7 +2473,7 @@ function userTeamRecommendGroups(teamCount, lockedCoreNames, limit, blockedNames
 
   const records = teamTemplateRecords();
   const engine = userTeamMechanics();
-  const collect = name => userTeamCollectPlans(name, blockedNames, records, engine);
+  const collect = name => userTeamCollectPlans(name, blockedNames, records, engine, true);
   // Only the unpinned positions share a pool. Never truncate a pool to the single-team top three.
   const automatic = locked < teamCount ? collect("").filter(p => !lockedCoreNames.includes(p.coreName)) : [];
   const pools = Array.from({length:teamCount}, (_, i) => i < locked ? collect(lockedCoreNames[i]) : automatic);
@@ -2550,13 +2497,15 @@ function userTeamRecommendGroups(teamCount, lockedCoreNames, limit, blockedNames
   const min = Math.min, max = Math.max;
   let total = 0;
   function accept(first, second, third) {
-    total++;
-    if (!capacity) return;
     const a = first.priority, b = second.priority, c = third?.priority || 0;
     const minPriority = third ? min(a,b,c) : min(a,b);
-    if (best.length === capacity && minPriority < best[capacity-1].minPriority) return;
     const sumPriority = a + b + c;
     const middlePriority = third ? sumPriority - minPriority - max(a,b,c) : 0;
+    // Every remaining plan has equal or lower priority. A worse tier tuple
+    // can enter neither the leaders (same tiers) nor the overall best list.
+    const floor = best[capacity-1];
+    if (floor && (minPriority - floor.minPriority || middlePriority - floor.middlePriority
+      || sumPriority - floor.sumPriority) < 0) return false;
     const group = {first, second, third, minPriority, middlePriority, sumPriority,
       weakest:min(first.score, second.score, third?.score ?? Infinity),
       total:first.score + second.score + (third?.score || 0),
@@ -2578,39 +2527,47 @@ function userTeamRecommendGroups(teamCount, lockedCoreNames, limit, blockedNames
     if (best.length > capacity) best.pop();
   }
 
-  // Index compatibility by candidate, not character id. This works beyond 32 characters.
-  const compatible = new Map();
-  function thirdOptions(plan) {
-    if (!compatible.has(plan)) {
-      const names = new Set(plan.memberNames);
-      const flags = new Uint8Array(last.length);
-      for (let k = 0; k < last.length; k++)
-        if (!last[k].memberNames.some(n => names.has(n))) flags[k] = 1;
-      compatible.set(plan,flags);
-    }
-    return compatible.get(plan);
-  }
+  const compatible = userTeamCompatible(right);
+  const thirdOptions = last === right ? compatible : last && userTeamCompatible(last);
+  const afterSecond = last && right.map((plan,j) => thirdOptions(plan, right === last ? j+1 : 0));
   let pairConflict, thirdConflict;
   for (let i = 0; i < left.length; i++) {
-    const first = left[i], members = new Set(first.memberNames);
+    const first = left[i], start = left === right ? i+1 : 0;
+    const matches = left === right && right === last ? afterSecond[i] : compatible(first,start);
+    const afterFirst = last === right ? matches : last && thirdOptions(first);
+    let rankPairs = capacity > 0;
     // Increasing indices remove mirrored permutations only among unpinned positions.
-    for (let j = left === right ? i+1 : 0; j < right.length; j++) {
+    for (let j = start; j < right.length; j++) {
       const second = right[j];
-      if (first.coreName === second.coreName) continue;
-      if (second.memberNames.some(name => members.has(name))) {
-        if (!total && pairConflict?.length !== 1) {
-          const shared = second.memberNames.filter(name => members.has(name));
+      if (!(matches[j >>> 5] & (1 << (j & 31)))) {
+        if (!total && pairConflict?.length !== 1 && first.coreName !== second.coreName) {
+          const shared = second.memberNames.filter(name => first.memberNames.includes(name));
           if (!pairConflict || shared.length < pairConflict.length) pairConflict = shared;
         }
         continue;
       }
       if (!last) {
-        accept(first,second);
+        total++;
+        if (rankPairs && accept(first,second) === false) rankPairs = false;
         continue;
       }
-      const a = thirdOptions(first), b = thirdOptions(second);
-      for (let k = right === last ? j+1 : 0; k < last.length; k++) {
-        if (a[k] && b[k]) accept(first,second,last[k]);
+      // Pools are sorted by descending priority. Keep counting every partition
+      // even after the suffix cannot enter the top three or their alternatives.
+      const pairTier = min(first.priority, second.priority);
+      const b = afterSecond[j];
+      let rankable = capacity > 0 && (best.length < capacity || pairTier >= best[capacity-1].minPriority);
+      for (let w = right === last ? (j+1) >>> 5 : 0; w < b.length; w++) {
+        let bits = afterFirst[w] & b[w];
+        if (!bits) continue;
+        total += userTeamBitCount(bits);
+        while (rankable && bits) {
+          const third = last[w*32 + 31 - Math.clz32(bits & -bits)];
+          if (accept(first,second,third) === false) {
+            rankable = false;
+            break;
+          }
+          bits &= bits-1;
+        }
       }
       if (!total && thirdConflict?.length !== 1) {
         const used = new Set([...first.memberNames,...second.memberNames]);
@@ -2636,7 +2593,7 @@ function userTeamRecommendGroups(teamCount, lockedCoreNames, limit, blockedNames
     groups = [...new Set([...leaders,...best])].slice(0,capacity).sort(userTeamGroupOrder);
   }
   for (const group of groups) {
-    group.plans = [group.first, group.second, group.third].filter(Boolean);
+    group.plans = userTeamDetails([group.first, group.second, group.third].filter(Boolean),engine);
     group.id = JSON.stringify(group.plans.map(p => p.id));
   }
   return {groups, total, reason:null, ...info};
@@ -2701,10 +2658,6 @@ function userTeamMechanicsMarkup(mechanics) {
     line("养成参考", mechanics.investmentNotes.length ? [mechanics.investmentNotes.join("、")] : [], "team-investment");
 }
 
-function userTeamReasonMarkup(plan) {
-  return userTeamMechanicsMarkup(plan.mechanics);
-}
-
 function userTeamCandidatePickerMarkup(plans, selectedIndex, teamIndex) {
   return '<div class="user-team-candidates" role="group" aria-label="第' + (teamIndex + 1) + '队候选方案">' + plans.map((plan, index) => {
     const selected = selectedIndex === index;
@@ -2734,7 +2687,7 @@ function userTeamResultSection(title, teamIndex, plans, selectedIndex, joint = f
     '</span><h2>' + escapeHtml(plan.coreName) + ' 的方案</h2><p>' + summary +
     '</p></div><span class="user-result-pill">' + escapeHtml(plan.primaryReaction || "技能协同") + ' · ' + escapeHtml(plan.mechanics.label) + '</span></div>' +
     (joint ? "" : userTeamCandidatePickerMarkup(plans, safeIndex, teamIndex)) + '<div class="user-team-grid">' +
-    memberMarkup + '</div>' + userTeamReasonMarkup(plan) + sourceMarkup + '</section>';
+    memberMarkup + '</div>' + userTeamMechanicsMarkup(plan.mechanics) + sourceMarkup + '</section>';
 }
 
 function userTeamLeadHint(locks) {
@@ -2751,7 +2704,7 @@ function userTeamReservationHint() {
   return names.length ? names.join("、") + "已预留，不参与本次配队。可点击预留角色解除锁定。" : "";
 }
 
-function userTeamGroupResultMarkup(result, selectedIndex) {
+function userTeamGroupHeading(result, selectedIndex) {
   const {groups, teamCount, locked} = result;
   const triple = teamCount === 3;
   const label = triple ? "三队" : "双队";
@@ -2788,8 +2741,7 @@ function userTeamGroupResultMarkup(result, selectedIndex) {
     '组合方案</h2><p>优先让每队的核心打法都成型。选择方案可同时切换' + (triple ? "三队" : "两队") +
     '。</p></div><span class="user-result-pill">推荐 ' + groups.length + ' 组</span></div>' +
     picker + '<details class="user-team-guide user-team-counts"><summary>查看配对统计</summary><div class="user-team-source-note"><p>' +
-    escapeHtml(explanation) + '</p></div></details></section>' +
-    groups[safeIndex].plans.map((plan,i) => userTeamResultSection(titles[i], i, [plan], 0, true)).join("");
+    escapeHtml(explanation) + '</p></div></details></section>';
 }
 
 function userTeamPinSlots() {
@@ -2804,146 +2756,264 @@ function userTeamPinSlots() {
   }).join("");
 }
 
-function renderUserTeamRoute() {
+// The picker stays mounted. Only the visible solution lives in the document,
+// so the guide, keyboard and screen reader all see exactly one set of teams.
+function showUserTeamCandidate(index) {
+  const {target, options, pages, render} = userTeamOutput;
+  if (!options[index]) return;
+  userTeamSelectedCandidateIndex = index;
+  const current = target.lastElementChild;
+  if (!pages[index]) {
+    const page = document.createElement("div");
+    page.className = "user-team-solution";
+    page.innerHTML = render(index);
+    pages[index] = page;
+  }
+  const page = pages[index];
+  if (current !== page) {
+    if (current?.classList.contains("user-team-solution")) current.replaceWith(page);
+    else target.append(page);
+  }
+  $$("details[open]",target).forEach(node => { node.open = false; });
+  $$(".user-team-candidate",target).forEach((button,i) => markSelected(button, i === index));
+}
+
+function renderUserTeamResults(target) {
+  userTeamOutput = null;
+  const required = userTeamTeamCount * 4;
+  const pins = userTeamPinnedCoreNames;
+  const available = Math.max(0, userTeamOwnedNames.size - Math.max(0, pins.length - userTeamTeamCount));
+  if (!userTeamGenerated) {
+    const status = available < required ? "还差 " + (required - available) + " 名角色" : "可以生成候选";
+    target.innerHTML = '<section class="user-team-result user-team-result-empty"><div class="user-section-heading"><div><span class="user-section-kicker">02 · 候选结果</span><h2>' + status + '</h2><p>' + userTeamTeamCount + ' 队需要 ' + required + ' 名不同角色，当前可用 ' + available + ' 名。' + escapeHtml(userTeamReservationHint()) + '</p></div><span class="user-result-pill">待生成</span></div></section>';
+    return;
+  }
+  const locks = pins.slice(0,userTeamTeamCount);
+  const reserved = new Set(pins.slice(userTeamTeamCount));
+  const records = teamTemplateRecords();
+  let options, render;
+  if (userTeamTeamCount > 1) {
+    const result = userTeamTeamCount === 3 ? userTeamRecommendTriples(locks) : userTeamRecommendPairs(locks,3,reserved);
+    target.innerHTML = userTeamGroupHeading(result, userTeamSelectedCandidateIndex);
+    options = result.groups;
+    if (!options.length) return;
+    render = index => options[index].plans.map((plan,i) =>
+      userTeamResultSection(["第一队","第二队","第三队"][i], i, [plan], 0, true)).join("");
+  } else {
+    options = userTeamRecommendPlans(locks[0], reserved, 3);
+    if (!options.length) {
+      const cores = locks.length ? locks : userTeamAvailableNames().filter(userTeamCanPin);
+      const missing = userTeamMissingForCores(cores,records,userTeamMechanics(),!!locks.length,reserved);
+      const hint = userTeamLeadHint(locks) || (missing.length ? "最近一套还缺 " + missing.join("、") + "。" : "可补充持有角色，或调整锁定主C。");
+      target.innerHTML = '<section class="user-team-result user-team-result-empty"><div class="user-section-heading"><div><h2>无法生成第一队</h2><p>当前持有角色没有匹配到完整的维护阵容。' + escapeHtml(hint + userTeamReservationHint()) + '</p></div><span class="user-result-pill">暂无匹配</span></div></section>';
+      return;
+    }
+    target.replaceChildren();
+    render = index => userTeamResultSection("02 · 第一队候选", 0, options, index);
+  }
+  userTeamOutput = {records, target, options, render, pages:[]};
+  showUserTeamCandidate(Math.min(userTeamSelectedCandidateIndex, options.length-1));
+}
+
+function renderUserTeamRoute(expansionOnly = false) {
   const target = $("#userTeamRoute");
   if (!target) return;
-  const oldRoster = target.querySelector('.user-team-roster-grid');
-  const scroll = { roster: oldRoster?.scrollTop || 0, main: $('.main-content')?.scrollTop || 0, x: window.scrollX, y: window.scrollY };
-  const active = document.activeElement;
-  const focusAttribute = oldRoster?.contains(active) && ['data-user-team-roster', 'data-user-team-pin', 'data-user-team-investment-toggle', 'data-user-team-resonance', 'data-user-team-signature'].find((attribute) => active.hasAttribute(attribute));
-  const focusValue = focusAttribute ? active.getAttribute(focusAttribute) : null;
-  const allEntries = Object.entries(characterData).filter(([,c]) => window.KekeTeamMechanics.isPlayable(c.id)).sort(([nameA, a], [nameB, b]) => {
-    const rarityOrder = { S: 0, A: 1, B: 2 };
-    return (rarityOrder[a.rarity] ?? 3) - (rarityOrder[b.rarity] ?? 3) || nameA.localeCompare(nameB, "zh-CN");
-  });
-  const allNames = allEntries.map(([name]) => name);
-  if (!allNames.length) {
+  const entries = orderedCharacters().filter(([,c]) => window.KekeTeamMechanics.isPlayable(c.id));
+  if (!entries.length) {
     target.innerHTML = '<div class="user-empty">当前没有可用于配队的角色资料。</div>';
     return;
   }
   userTeamOwnedNames = new Set(userTeamAvailableNames());
-  // A guide can be deactivated after a player locks a core. Preserve that choice
-  // until the player unlocks it; never silently substitute another damage dealer.
-  userTeamPinnedCoreNames = userTeamPinnedCoreNames.filter(name => userTeamOwnedNames.has(name)).slice(0, 3);
-  const rosterStatus = userTeamOwnedNames.size + " / " + allNames.length + " 人已纳入角色池";
-  const rosterCards = allEntries.map(([name, data]) => userTeamRosterCard(name, data)).join("");
-  const teamCountOptions = [1, 2, 3].map((count) => '<button class="user-route-segment ' + (count === userTeamTeamCount ? "is-active" : "") + ' pressable" type="button" data-user-team-count="' + count + '" aria-pressed="' + String(count === userTeamTeamCount) + '">' + count + '队</button>').join("");
-  const pinnedMarkup = userTeamPinSlots();
-  const needed = userTeamTeamCount * 4;
-  const available = Math.max(0, userTeamOwnedNames.size - Math.max(0, userTeamPinnedCoreNames.length - userTeamTeamCount));
-  const status = available < needed ? "还差 " + (needed - available) + " 名角色" : "可以生成候选";
-  let resultMarkup = '<section class="user-team-result user-team-result-empty"><div class="user-section-heading"><div><span class="user-section-kicker">02 · 候选结果</span><h2>' + status + '</h2><p>' + userTeamTeamCount + ' 队需要 ' + needed + ' 名不同角色，当前可用 ' + available + ' 名。' + escapeHtml(userTeamReservationHint()) + '</p></div><span class="user-result-pill">待生成</span></div></section>';
-  if (userTeamGenerated) {
-    if (userTeamTeamCount > 1) {
-      const locks = userTeamPinnedCoreNames.slice(0,userTeamTeamCount);
-      const reserved = new Set(userTeamPinnedCoreNames.slice(userTeamTeamCount));
-      const result = userTeamTeamCount === 3 ? userTeamRecommendTriples(locks) : userTeamRecommendPairs(locks,3,reserved);
-      resultMarkup = userTeamGroupResultMarkup(result, userTeamSelectedCandidateIndex);
-    } else {
-      const firstBlocked = new Set(userTeamPinnedCoreNames.slice(1));
-      const firstPlans = userTeamRecommendPlans(userTeamPinnedCoreNames[0], firstBlocked, 3);
-      if (!firstPlans.length) {
-        const selectedCores = userTeamPinnedCoreNames.length ? userTeamPinnedCoreNames.slice(0,1) : userTeamAvailableNames().filter(userTeamCanPin);
-        const missing = userTeamMissingForCores(selectedCores,teamTemplateRecords(),userTeamMechanics(),!!userTeamPinnedCoreNames.length,firstBlocked);
-        const hint = userTeamLeadHint(userTeamPinnedCoreNames.slice(0,1)) ||
-          (missing.length ? "最近一套还缺 " + missing.join("、") + "。" : "可补充持有角色，或调整锁定主C。");
-        resultMarkup = '<section class="user-team-result user-team-result-empty"><div class="user-section-heading"><div><h2>无法生成第一队</h2><p>当前持有角色没有匹配到完整的维护阵容。' + escapeHtml(hint + userTeamReservationHint()) + '</p></div><span class="user-result-pill">暂无匹配</span></div></section>';
-      } else {
-        resultMarkup = userTeamResultSection("02 · 第一队候选", 0, firstPlans, userTeamSelectedCandidateIndex);
-      }
-    }
+  // Preserve a locked lead even if a guide was disabled after selection.
+  userTeamPinnedCoreNames = userTeamPinnedCoreNames.filter(name => userTeamOwnedNames.has(name)).slice(0,3);
+  if (!$(".user-team-roster-grid",target)) {
+    const counts = [1,2,3].map(n => '<button class="user-route-segment pressable" type="button" data-user-team-count="' + n + '">' + n + '队</button>').join("");
+    target.innerHTML = '<div class="user-route-intro"><div><span class="user-section-kicker">角色池 · 多方案 · 跨队去重</span><h1 id="userTeamTitle">自动配队 2.0</h1><p>按顺序锁定主C，空位由助手优先选择强力阵容。最多同时配三队，每名角色只能上场一次。</p></div><div class="user-route-status"><i></i><span></span></div></div>' +
+      '<section class="user-surface user-team-builder"><div class="user-team-builder-head"><div><span class="user-section-kicker">01 · 角色池</span><h2>先告诉助手你有哪些角色。</h2><p>持有状态、共鸣和专属弧盘只保存在当前浏览器。</p></div><div class="user-team-roster-actions"><button class="user-secondary-action pressable" type="button" data-user-team-roster-action="all">全部纳入</button><button class="user-secondary-action pressable" type="button" data-user-team-roster-action="clear">清空角色池</button></div></div><div class="user-team-roster-grid"></div></section>' +
+      '<section class="user-surface user-team-builder user-team-controls-surface"><div class="user-team-controls"><div class="user-team-core-locks"><span>主C锁定（可选）</span><div class="user-team-pin-slots"></div></div><div class="user-route-control"><span>生成队伍数</span><div class="user-route-segments" role="group" aria-label="生成队伍数">' + counts + '</div></div><button class="user-primary-action pressable" type="button" data-user-team-generate>生成候选</button></div><div class="user-team-rule-note"><span class="user-section-kicker">候选依据</span><p>优先考虑主C的技能、环合起手和关键增益。环合强化需解锁对应被动，不预设觉醒。配合相当时参考共鸣和专属弧盘，排序不代表实测伤害。</p></div></section><div class="user-team-output" aria-live="polite"></div>';
   }
-  target.innerHTML = '<div class="user-route-intro"><div><span class="user-section-kicker">角色池 · 多方案 · 跨队去重</span><h1 id="userTeamTitle">自动配队 2.0</h1><p>按顺序锁定主C，空位由助手优先选择强力阵容。最多同时配三队，每名角色只能上场一次。</p></div><div class="user-route-status"><i></i><span>' + escapeHtml(rosterStatus) + '</span></div></div>' +
-    '<section class="user-surface user-team-builder"><div class="user-team-builder-head"><div><span class="user-section-kicker">01 · 角色池</span><h2>先告诉助手你有哪些角色。</h2><p>持有状态、共鸣和专属弧盘只保存在当前浏览器。</p></div><div class="user-team-roster-actions"><button class="user-secondary-action pressable" type="button" data-user-team-roster-action="all">全部纳入</button><button class="user-secondary-action pressable" type="button" data-user-team-roster-action="clear">清空角色池</button></div></div><div class="user-team-roster-grid">' + rosterCards + '</div></section>' +
-    '<section class="user-surface user-team-builder user-team-controls-surface"><div class="user-team-controls"><div class="user-team-core-locks"><span>主C锁定（可选）</span><div class="user-team-pin-slots">' + pinnedMarkup + '</div></div><div class="user-route-control"><span>生成队伍数</span><div class="user-route-segments" role="group" aria-label="生成队伍数">' + teamCountOptions + '</div></div><button class="user-primary-action pressable" type="button" data-user-team-generate>生成候选</button></div><div class="user-team-rule-note"><span class="user-section-kicker">候选依据</span><p>优先考虑主C的技能、环合起手和关键增益。环合强化需解锁对应被动，不预设觉醒。配合相当时参考共鸣和专属弧盘，排序不代表实测伤害。</p></div></section>' + resultMarkup;
-  const roster = target.querySelector('.user-team-roster-grid');
-  if (roster) roster.scrollTop = scroll.roster;
-  const main = $('.main-content');
-  if (main) main.scrollTop = scroll.main;
-  window.scrollTo({ left: scroll.x, top: scroll.y, behavior: 'instant' });
-  if (focusAttribute) [...target.querySelectorAll('[' + focusAttribute + ']')]
-    .find((element) => element.getAttribute(focusAttribute) === focusValue)?.focus({ preventScroll: true });
+  const grid = $(".user-team-roster-grid",target);
+  const cards = entries.map(([name,data]) => userTeamRosterCard(name,data));
+  const previous = grid.rosterCards;
+  if (previous?.length !== cards.length) grid.innerHTML = cards.join("");
+  else cards.forEach((html,i) => {
+    if (html === previous[i]) return;
+    const old = grid.children[i], active = document.activeElement;
+    const attr = old.contains(active) && active.getAttributeNames().find(key => key.startsWith("data-user-team-"));
+    old.outerHTML = html;
+    if (attr) $("[" + attr + "]",grid.children[i])?.focus({preventScroll:true});
+  });
+  grid.rosterCards = cards;
+  // Opening investment controls never changes a recommendation. Keep the
+  // previously generated candidate and the same collapsed details state.
+  if (expansionOnly && userTeamOutput?.records === teamTemplateRecords()) {
+    return showUserTeamCandidate(userTeamSelectedCandidateIndex);
+  }
+  $(".user-route-status span",target).textContent = userTeamOwnedNames.size + " / " + entries.length + " 人已纳入角色池";
+  $(".user-route-status i",target).style.setProperty("--coverage",100 * userTeamOwnedNames.size / entries.length + "%");
+  $(".user-team-pin-slots",target).innerHTML = userTeamPinSlots();
+  $$("[data-user-team-count]",target).forEach(b => markSelected(b, Number(b.dataset.userTeamCount) === userTeamTeamCount));
+  renderUserTeamResults($(".user-team-output",target));
 }
-function renderUserArcDriveRoute() {
-  const target = $("#userArcDriveRoute");
+
+function catalogButtons(attr, choices, value) {
+  return choices.map(([key,label]) => `<button type="button" class="${key === value ? "is-active" : ""}" data-user-${attr}="${escapeHtml(key)}" aria-pressed="${key === value}">${escapeHtml(label)}</button>`).join("");
+}
+
+function catalogQuality(kind, label, selected, qualities) {
+  const buttons = Object.entries({gold:"金",purple:"紫",blue:"蓝"}).map(([key,text]) => {
+    const grade = qualities?.[key]?.grade;
+    return [key, grade ? text + " " + grade : text];
+  });
+  return `<div class="sky-curtain-quality-selector" role="group" aria-label="用户端${label}品质">${catalogButtons(kind+"-quality",buttons,selected)}</div>`;
+}
+
+function catalogImage(src, fallback, alt="") {
+  return src ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}">` : fallback;
+}
+
+function catalogHeading(image, category, name, overview) {
+  return `<div class="user-library-detail-head"><div class="user-library-detail-image">${image}</div><div>
+    <span class="user-result-pill">${escapeHtml(category)}</span><h2>${escapeHtml(name)}</h2><p>${escapeHtml(overview)}</p></div></div>`;
+}
+
+function catalogSection(title, help, body, control="") {
+  return `<section class="arc-drive-detail-section"><div class="arc-detail-section-head"><div><h3>${title}</h3><small>${help}</small></div>${control}</div>${body}</section>`;
+}
+
+function catalogCopy(title, text) {
+  return text ? `<section class="user-library-copy"><span>${title}</span><p>${escapeHtml(text)}</p></section>` : "";
+}
+
+// The search control stays mounted even during IME composition. Reuse the
+// same card nodes while moving between details, ranks and levels.
+function userLibrary({key, label, unit, intro, hint, attr, query, catalog, search, selectedId, card, detail}) {
+  const target = $("#user"+key+"Route");
   if (!target) return;
-  const items = (arcDriveCatalog.items || []).filter((item) => !userArcDriveSearchQuery || arcDriveSearchText(item).includes(userArcDriveSearchQuery));
-  if (!items.some((item) => item.id === userSelectedArcDriveId)) userSelectedArcDriveId = items[0]?.id || "";
-  const selected = items.find((item) => item.id === userSelectedArcDriveId);
-  const stats = selected?.stats || {};
-  const breakpoints = stats.level_breakpoints || [1, 20, 30, 40, 50, 60, 70, 80];
-  if (!breakpoints.some((level) => Number(level) === Number(userArcDriveLevel))) userArcDriveLevel = Number(breakpoints[breakpoints.length - 1] || 80);
-  const levelIndex = Math.max(0, breakpoints.findIndex((level) => Number(level) === Number(userArcDriveLevel)));
-  const statRows = stats.rows || [];
-  const rankDescriptions = selected?.passive?.rank_descriptions || [];
-  const currentEffect = rankDescriptions[userArcDriveRank - 1] || selected?.passive?.description_template || "暂无调弧效果数据。";
-  const cards = items.map((item) => {
-    const image = item.image?.local_path ? '<img src="' + escapeHtml(item.image.local_path) + '" alt=""> ' : "弧";
-    return '<button class="user-library-card' + (item.id === userSelectedArcDriveId ? " is-active" : "") + '" type="button" data-user-arc-drive-id="' + escapeHtml(item.id) + '" aria-pressed="' + String(item.id === userSelectedArcDriveId) + '"><span class="user-library-image">' + image + '</span><span><small>' + escapeHtml((item.rarity || "—") + "级 · " + (item.type || "弧盘")) + '</small><b>' + escapeHtml(item.name) + '</b></span></button>';
-  }).join("");
-  const levels = breakpoints.map((level) => '<option value="' + escapeHtml(level) + '"' + (Number(level) === Number(userArcDriveLevel) ? " selected" : "") + '>Lv.' + escapeHtml(level) + '</option>').join("");
-  const ranks = Array.from({ length: Math.max(rankDescriptions.length, 1) }, (_, index) => '<button type="button" class="' + (userArcDriveRank === index + 1 ? "is-active" : "") + '" data-user-arc-rank="' + (index + 1) + '" aria-pressed="' + String(userArcDriveRank === index + 1) + '">R' + (index + 1) + '</button>').join("");
-  const statMarkup = statRows.length ? statRows.map((row) => {
-    const value = row.values_at_breakpoints?.[levelIndex] ?? row.current_value;
-    return '<div><span>' + escapeHtml(row.name || "属性") + '</span><b>' + escapeHtml(formatArcDriveStat(value, row.is_percent)) + '</b></div>';
-  }).join("") : emptyState("暂无等级属性数据");
-  const detail = selected ? '<article class="user-library-detail"><div class="user-library-detail-head"><div class="user-library-detail-image">' + (selected.image?.local_path ? '<img src="' + escapeHtml(selected.image.local_path) + '" alt="' + escapeHtml(selected.name) + '">' : "弧") + '</div><div><span class="user-result-pill">' + escapeHtml((selected.rarity || "—") + "级 · " + (selected.type || "弧盘")) + '</span><h2>' + escapeHtml(selected.name) + '</h2><p>' + escapeHtml(selected.overview || selected.description || "查看弧盘属性与调弧效果。") + '</p>' + '</div></div><section class="arc-drive-detail-section"><div class="arc-detail-section-head"><div><h3>等级属性</h3><small>随所选等级查看属性成长</small></div><label class="arc-level-select">等级<select data-user-arc-level aria-label="弧盘等级">' + levels + '</select></label></div><div class="user-library-stat-grid">' + statMarkup + '</div></section>' + (selected.description ? '<section class="user-library-copy"><span>说明</span><p>' + escapeHtml(selected.description) + '</p></section>' : "") + '<section class="user-library-copy"><span>' + escapeHtml(selected.passive?.title || "调弧效果") + '</span><div class="arc-rank-select" role="group" aria-label="用户端调弧等级">' + ranks + '</div><p>' + escapeHtml(currentEffect) + '</p></section><footer class="catalog-attribution">' + escapeHtml(arcDriveAttribution(selected)) + '</footer></article>' : '<div class="user-empty">没有找到符合条件的弧盘。</div>';
-  target.innerHTML = '<div class="user-route-intro"><div><span class="user-section-kicker">图鉴</span><h1 id="userArcDriveTitle">弧盘</h1><p>查看等级属性与调弧效果，按当前目标调整调弧等级。</p></div><div class="user-route-status"><i></i><span>' + items.length + ' / ' + (arcDriveCatalog.items || []).length + ' 件</span></div></div><div class="user-library-toolbar"><label class="user-search"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4 4" stroke="currentColor" stroke-linecap="round"/></svg><input id="userArcDriveSearch" type="search" value="' + escapeHtml(userArcDriveSearchQuery) + '" placeholder="搜索弧盘名称、类型或效果" aria-label="搜索弧盘"></label></div><div class="user-library-layout"><div class="user-library-grid" aria-label="用户端弧盘列表">' + (cards || '<div class="user-empty">没有找到符合条件的弧盘。</div>') + '</div>' + detail + '</div>';
+  const driver = key === "DriverBlock";
+  const all = catalog.items || [];
+  const items = all.filter(item => (!driver || userDriverBlockModelFilter === "all" || item.model === userDriverBlockModelFilter)
+    && (!query || search(item).includes(query)));
+  const selected = items.find(item => item.id === selectedId) || items[0];
+  const empty = `<div class="user-empty">没有找到符合条件的${label}。</div>`;
+  const content = detail(selected);
+  let grid = $(".user-library-grid",target);
+  if (!grid) {
+    const filters = driver ? `<div class="user-library-filters" role="group" aria-label="驱动块型号筛选">${
+      catalogButtons("driver-model", ["all","Ⅱ型","Ⅲ型","Ⅳ型"].map(m => [m,m === "all" ? "全部" : m]), userDriverBlockModelFilter)}</div>` : "";
+    target.innerHTML = `<div class="user-route-intro"><div><span class="user-section-kicker">图鉴</span><h1 id="user${key}Title">${label}</h1><p>${intro}</p></div>
+      <div class="user-route-status"><i></i><span role="status"></span></div></div>
+      <div class="user-library-toolbar"><label class="user-search"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4 4" stroke="currentColor" stroke-linecap="round"/></svg>
+      <input id="user${key}Search" type="search" placeholder="搜索${hint}" aria-label="搜索${label}"></label>${filters}</div>
+      <div class="user-library-layout"><div class="user-library-grid" aria-label="用户端${label}列表"></div><article class="user-library-detail"></article></div>`;
+    grid = $(".user-library-grid",target);
+  }
+  const input = $(".user-search input",target);
+  if (input.value.trim().toLowerCase() !== query) input.value = query;
+  $(".user-route-status span",target).textContent = items.length+" / "+all.length+" "+unit;
+  $$("[data-user-driver-model]",target).forEach(b => markSelected(b,b.dataset.userDriverModel === userDriverBlockModelFilter));
+  const nodes = cardList(grid,items,item => {
+    const [src,alt,subtitle,name] = card(item);
+    return `<button class="user-library-card" type="button" data-user-${attr}-id="${escapeHtml(item.id)}"><span class="user-library-image">${catalogImage(src,alt)}</span><span><small>${escapeHtml(subtitle)}</small><b>${escapeHtml(name)}</b></span></button>`;
+  },driver ? userSelectedDriverBlockQuality : all,empty);
+  for (const item of items) markSelected(nodes.get(item),item.id === selected?.id);
+  const article = $(".user-library-detail",target);
+  const html = content || empty;
+  if (article.content !== html) {
+    const active = document.activeElement;
+    const focus = article.contains(active) && active.getAttributeNames().find(a => a.startsWith("data-user-"));
+    article.innerHTML = article.content = html;
+    if (focus) $$("["+focus+"]",article).find(e=>e.getAttribute(focus) === active.getAttribute(focus))?.focus({preventScroll:true});
+  }
+}
+
+function renderUserArcDriveRoute() {
+  const category = item => (item.rarity || "—") + "级 · " + (item.type || "弧盘");
+  userLibrary({key:"ArcDrive",label:"弧盘",unit:"件",attr:"arc-drive",catalog:arcDriveCatalog,search:arcDriveSearchText,
+    intro:"查看等级属性与调弧效果，按当前目标调整调弧等级。",hint:"弧盘名称、类型或效果",
+    query:userArcDriveSearchQuery,selectedId:userSelectedArcDriveId,
+    card:item => [item.image?.local_path,"弧",category(item),item.name],
+    detail(item) {
+      userSelectedArcDriveId = item?.id || "";
+      const levels = item?.stats?.level_breakpoints || [1,20,30,40,50,60,70,80];
+      if (!levels.some(n => Number(n) === Number(userArcDriveLevel))) userArcDriveLevel = Number(levels.at(-1) || 80);
+      if (!item) return;
+      const index = Math.max(0,levels.findIndex(n => Number(n) === Number(userArcDriveLevel)));
+      const options = levels.map(n => `<option value="${escapeHtml(n)}"${Number(n) === Number(userArcDriveLevel) ? " selected" : ""}>Lv.${escapeHtml(n)}</option>`).join("");
+      const control = `<label class="arc-level-select">等级<select data-user-arc-level aria-label="弧盘等级">${options}</select></label>`;
+      const stats = (item.stats?.rows || []).map(row => {
+        const value = row.values_at_breakpoints?.[index] ?? row.current_value;
+        return `<div><span>${escapeHtml(row.name || "属性")}</span><b>${escapeHtml(formatArcDriveStat(value,row.is_percent))}</b></div>`;
+      }).join("") || emptyState("暂无等级属性数据");
+      const ranks = item.passive?.rank_descriptions || [];
+      const effect = ranks[userArcDriveRank-1] || item.passive?.description_template || "暂无调弧效果数据。";
+      const buttons = catalogButtons("arc-rank",Array.from({length:ranks.length || 1},(_,i)=>[i+1,"R"+(i+1)]),userArcDriveRank);
+      return catalogHeading(catalogImage(item.image?.local_path,"弧",item.name),category(item),item.name,item.overview || item.description || "查看弧盘属性与调弧效果。")
+        + catalogSection("等级属性","随所选等级查看属性成长",`<div class="user-library-stat-grid">${stats}</div>`,control)
+        + catalogCopy("说明",item.description)
+        + `<section class="user-library-copy"><span>${escapeHtml(item.passive?.title || "调弧效果")}</span><div class="arc-rank-select" role="group" aria-label="用户端调弧等级">${buttons}</div><p>${escapeHtml(effect)}</p></section><footer class="catalog-attribution">${escapeHtml(arcDriveAttribution(item))}</footer>`;
+    }
+  });
 }
 
 function renderUserSkyCurtainRoute() {
-  const target = $("#userSkyCurtainRoute");
-  if (!target) return;
-  const items = (skyCurtainCatalog.items || []).filter((item) => !userSkyCurtainSearchQuery || skyCurtainSearchText(item).includes(userSkyCurtainSearchQuery));
-  if (!items.some((item) => item.id === userSelectedSkyCurtainId)) userSelectedSkyCurtainId = items[0]?.id || "";
-  const selected = items.find((item) => item.id === userSelectedSkyCurtainId);
-  const qualityLabels = { gold: "金", purple: "紫", blue: "蓝" };
-  if (selected && !selected.images?.[userSkyCurtainQuality]) userSkyCurtainQuality = "gold";
-  const image = selected?.images?.[userSkyCurtainQuality] || selected?.images?.gold || Object.values(selected?.images || {})[0];
-  const cards = items.map((item) => {
-    const cardImage = item.images?.gold?.local_path || Object.values(item.images || {})[0]?.local_path || "";
-    return '<button class="user-library-card' + (item.id === userSelectedSkyCurtainId ? " is-active" : "") + '" type="button" data-user-sky-curtain-id="' + escapeHtml(item.id) + '" aria-pressed="' + String(item.id === userSelectedSkyCurtainId) + '"><span class="user-library-image">' + (cardImage ? '<img src="' + escapeHtml(cardImage) + '" alt="">' : "幕") + '</span><span><small>' + escapeHtml([item.category, item.element].filter(Boolean).join(" · ") || "空幕套装") + '</small><b>' + escapeHtml(item.name) + '</b></span></button>';
-  }).join("");
-  const qualityButtons = Object.entries(qualityLabels).map(([qualityId, label]) => '<button type="button" class="' + (userSkyCurtainQuality === qualityId ? "is-active" : "") + '" data-user-sky-quality="' + qualityId + '" aria-pressed="' + String(userSkyCurtainQuality === qualityId) + '">' + label + '</button>').join("");
-  const renderPool = (title, pool) => {
-    const values = pool?.items || [];
-    return '<section class="user-library-copy"><span>' + escapeHtml(title) + '</span>' + (pool?.note ? '<p>' + escapeHtml(pool.note) + '</p>' : "") + '<div class="user-affix-chip-list">' + (values.length ? values.map((value) => '<span>' + escapeHtml(value) + '</span>').join("") : '<span>暂无词条池</span>') + '</div></section>';
-  };
-  const effects = selected?.set_effects || {};
-  const tierNotes = selected?.quality?.tiers || [];
-  const detail = selected ? '<article class="user-library-detail"><div class="user-library-detail-head"><div class="user-library-detail-image">' + (image?.local_path ? '<img src="' + escapeHtml(image.local_path) + '" alt="' + escapeHtml(selected.name) + '">' : "幕") + '</div><div><span class="user-result-pill">' + escapeHtml(selected.category || "空幕") + (selected.element ? " · " + escapeHtml(selected.element) : "") + '</span><h2>' + escapeHtml(selected.name) + '</h2><p>' + escapeHtml(selected.overview || "查看套装效果与词条详情。") + '</p>' + '</div></div><section class="arc-drive-detail-section"><div class="arc-detail-section-head"><div><h3>品质图片</h3><small>切换品质查看对应图像</small></div></div><div class="sky-curtain-quality-selector" role="group" aria-label="用户端空幕品质">' + qualityButtons + '</div></section>' + window.TerminalPuzzle.renderRequirements(selected) + '<div class="user-sky-effects"><div><span>2 件套</span><p>' + escapeHtml(effects.two_piece || "暂无") + '</p></div><div><span>4 件套</span><p>' + escapeHtml(effects.four_piece || "暂无") + '</p></div></div>' + (selected.acquisition ? '<section class="user-library-copy"><span>获取途径</span><p>' + escapeHtml(selected.acquisition) + '</p></section>' : "") + renderPool("主属性可能词条", selected.main_affix_pool) + renderPool("副属性可能词条", selected.sub_affix_pool) + '<section class="user-library-copy"><span>品质说明</span>' + (selected.quality?.role_note ? '<p><b>品质定位：</b>' + escapeHtml(selected.quality.role_note) + '</p>' : "") + (selected.quality?.note ? '<p>' + escapeHtml(selected.quality.note) + '</p>' : "") + (tierNotes.length ? '<ul>' + tierNotes.map((tier) => '<li><b>' + escapeHtml(tier.quality) + '</b><span>' + escapeHtml(tier.description) + '</span></li>').join("") + '</ul>' : "") + '</section></article>' : '<div class="user-empty">没有找到符合条件的空幕。</div>';
-  target.innerHTML = '<div class="user-route-intro"><div><span class="user-section-kicker">图鉴</span><h1 id="userSkyCurtainTitle">空幕</h1><p>查看套装效果、获取途径和可能词条。</p></div><div class="user-route-status"><i></i><span>' + items.length + ' / ' + (skyCurtainCatalog.items || []).length + ' 套</span></div></div><div class="user-library-toolbar"><label class="user-search"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4 4" stroke="currentColor" stroke-linecap="round"/></svg><input id="userSkyCurtainSearch" type="search" value="' + escapeHtml(userSkyCurtainSearchQuery) + '" placeholder="搜索空幕名称、效果或属性" aria-label="搜索空幕"></label></div><div class="user-library-layout"><div class="user-library-grid" aria-label="用户端空幕列表">' + (cards || '<div class="user-empty">没有找到符合条件的空幕。</div>') + '</div>' + detail + '</div>';
+  userLibrary({key:"SkyCurtain",label:"空幕",unit:"套",attr:"sky-curtain",catalog:skyCurtainCatalog,search:skyCurtainSearchText,
+    intro:"查看套装效果、获取途径和可能词条。",hint:"空幕名称、效果或属性",
+    query:userSkyCurtainSearchQuery,selectedId:userSelectedSkyCurtainId,
+    card:item => [item.images?.gold?.local_path || Object.values(item.images || {})[0]?.local_path,"幕",
+      [item.category,item.element].filter(Boolean).join(" · ") || "空幕套装",item.name],
+    detail(item) {
+      userSelectedSkyCurtainId = item?.id || "";
+      if (!item) return;
+      if (!item.images?.[userSkyCurtainQuality]) userSkyCurtainQuality = "gold";
+      const image = item.images?.[userSkyCurtainQuality] || item.images?.gold || Object.values(item.images || {})[0];
+      const pool = (title,values) => {
+        const chips = (values?.items || []).map(v => `<span>${escapeHtml(v)}</span>`).join("") || "<span>暂无词条池</span>";
+        return `<section class="user-library-copy"><span>${title}</span>${values?.note ? "<p>"+escapeHtml(values.note)+"</p>" : ""}<div class="user-affix-chip-list">${chips}</div></section>`;
+      };
+      const {two_piece,four_piece} = item.set_effects || {};
+      const {role_note,note,tiers=[]} = item.quality || {};
+      return catalogHeading(catalogImage(image?.local_path,"幕",item.name),[item.category || "空幕",item.element].filter(Boolean).join(" · "),item.name,item.overview || "查看套装效果与词条详情。")
+        + catalogSection("品质图片","切换品质查看对应图像",catalogQuality("sky","空幕",userSkyCurtainQuality))
+        + window.TerminalPuzzle.renderRequirements(item)
+        + `<div class="user-sky-effects"><div><span>2 件套</span><p>${escapeHtml(two_piece || "暂无")}</p></div><div><span>4 件套</span><p>${escapeHtml(four_piece || "暂无")}</p></div></div>`
+        + catalogCopy("获取途径",item.acquisition) + pool("主属性可能词条",item.main_affix_pool) + pool("副属性可能词条",item.sub_affix_pool)
+        + '<section class="user-library-copy"><span>品质说明</span>'
+        + (role_note ? `<p><b>品质定位：</b>${escapeHtml(role_note)}</p>` : "") + (note ? `<p>${escapeHtml(note)}</p>` : "")
+        + (tiers?.length ? "<ul>"+tiers.map(t=>`<li><b>${escapeHtml(t.quality)}</b><span>${escapeHtml(t.description)}</span></li>`).join("")+"</ul>" : "") + "</section>";
+    }
+  });
 }
 
 function renderUserDriverBlockRoute() {
-  const target = $("#userDriverBlockRoute");
-  if (!target) return;
-  const qualityLabels = { gold: "金", purple: "紫", blue: "蓝" };
-  const items = (driverBlockCatalog.items || []).filter((item) => {
-    if (userDriverBlockModelFilter !== "all" && item.model !== userDriverBlockModelFilter) return false;
-    return !userDriverBlockSearchQuery || driverBlockSearchText(item).includes(userDriverBlockSearchQuery);
+  const shape = item => item.model+" · "+(item.shape || item.grid_count+" 格");
+  userLibrary({key:"DriverBlock",label:"驱动块",unit:"种形状",attr:"driver-block",catalog:driverBlockCatalog,search:driverBlockSearchText,
+    intro:"浏览型号、形状、品质成长和随机副属性。",hint:"型号、形状或副属性",
+    query:userDriverBlockSearchQuery,selectedId:userSelectedDriverBlockId,
+    card(item) {
+      const tier = item.qualities?.[userSelectedDriverBlockQuality] || item.qualities?.gold;
+      return [tier?.images?.[userSelectedDriverBlockQuality]?.local_path || tier?.images?.gold?.local_path,"块",shape(item),item.name || "驱动块"];
+    },
+    detail(item) {
+      userSelectedDriverBlockId = item?.id || "";
+      if (item && !item.qualities?.[userSelectedDriverBlockQuality]) userSelectedDriverBlockQuality = "gold";
+      const q = userSelectedDriverBlockQuality;
+      const tier = item?.qualities?.[q];
+      if (!tier) { userSelectedDriverBlockLevel = 20; return; }
+      const min = tier.level?.min ?? 0, max = tier.level?.max ?? 20;
+      const level = userSelectedDriverBlockLevel = Math.min(max, Math.max(min,userSelectedDriverBlockLevel));
+      const stats = (tier.main_stats || []).map((stat,i) => `<div><span>${escapeHtml(stat.name || "主属性")}</span><b data-user-driver-stat="${i}">${escapeHtml(formatDriverBlockValue(stat.values?.[level-min],stat.is_percent))}</b></div>`).join("");
+      const random = tier.random_stats || [];
+      const chips = random.map(s => `<span>${escapeHtml(s.name)} · ${escapeHtml(formatDriverBlockValue(s.value,s.is_percent))}</span>`).join("") || "<span>暂无随机副属性</span>";
+      const slider = `<label class="driver-block-level-control">强化 +<output>${level}</output><input data-user-driver-level type="range" min="${min}" max="${max}" value="${level}" aria-label="驱动块强化等级"></label>`;
+      const quality = {gold:"金", purple:"紫", blue:"蓝"}[q];
+      return catalogHeading(catalogImage(tier.images?.[q]?.local_path,"块",item.name || "驱动块"),item.model+" · "+quality+"色 "+tier.grade+"级",shape(item),
+        item.grid_count+" 格 · "+tier.random_slot_count+" 个随机副词条槽 · "+random.length+" 种候选词条")
+        + catalogSection("品质与形状图","切换品质查看对应成长数据",catalogQuality("driver","驱动块",q,item.qualities))
+        + catalogSection("固定主属性","强化 +0 至 +"+max,`<div class="user-library-stat-grid">${stats}</div>`,slider)
+        + `<section class="user-library-copy"><span>随机副属性池 · ${random.length} 种</span><div class="user-affix-chip-list">${chips}</div></section>`;
+    }
   });
-  if (!items.some((item) => item.id === userSelectedDriverBlockId)) userSelectedDriverBlockId = items[0]?.id || "";
-  const selected = items.find((item) => item.id === userSelectedDriverBlockId);
-  const tier = selected?.qualities?.[userSelectedDriverBlockQuality] || selected?.qualities?.gold;
-  if (selected && !selected.qualities?.[userSelectedDriverBlockQuality]) userSelectedDriverBlockQuality = "gold";
-  const activeTier = selected?.qualities?.[userSelectedDriverBlockQuality] || tier;
-  const level = activeTier ? Math.min(activeTier.level?.max ?? 20, Math.max(activeTier.level?.min ?? 0, userSelectedDriverBlockLevel)) : 20;
-  userSelectedDriverBlockLevel = level;
-  const levelIndex = activeTier ? level - (activeTier.level?.min ?? 0) : 0;
-  const modelButtons = ["all", "Ⅱ型", "Ⅲ型", "Ⅳ型"].map((model) => '<button type="button" class="' + (userDriverBlockModelFilter === model ? "is-active" : "") + '" data-user-driver-model="' + model + '" aria-pressed="' + String(userDriverBlockModelFilter === model) + '">' + (model === "all" ? "全部" : model) + '</button>').join("");
-  const qualityButtons = Object.entries(qualityLabels).map(([qualityId, label]) => '<button type="button" class="' + (userSelectedDriverBlockQuality === qualityId ? "is-active" : "") + '" data-user-driver-quality="' + qualityId + '" aria-pressed="' + String(userSelectedDriverBlockQuality === qualityId) + '">' + label + (selected?.qualities?.[qualityId]?.grade ? " " + escapeHtml(selected.qualities[qualityId].grade) : "") + '</button>').join("");
-  const cards = items.map((item) => {
-    const itemTier = item.qualities?.[userSelectedDriverBlockQuality] || item.qualities?.gold;
-    const image = itemTier?.images?.[userSelectedDriverBlockQuality]?.local_path || itemTier?.images?.gold?.local_path || "";
-    return '<button class="user-library-card' + (item.id === userSelectedDriverBlockId ? " is-active" : "") + '" type="button" data-user-driver-block-id="' + escapeHtml(item.id) + '" aria-pressed="' + String(item.id === userSelectedDriverBlockId) + '"><span class="user-library-image">' + (image ? '<img src="' + escapeHtml(image) + '" alt="">' : "块") + '</span><span><small>' + escapeHtml(item.model + " · " + (item.shape || item.grid_count + " 格")) + '</small><b>' + escapeHtml(item.name || "驱动块") + '</b></span></button>';
-  }).join("");
-  const mainStats = activeTier?.main_stats || [];
-  const randomStats = activeTier?.random_stats || [];
-  const statMarkup = mainStats.map((stat, index) => '<div><span>' + escapeHtml(stat.name || "主属性") + '</span><b data-user-driver-stat="' + index + '">' + escapeHtml(formatDriverBlockValue(stat.values?.[levelIndex], stat.is_percent)) + '</b></div>').join("");
-  const randomMarkup = randomStats.map((stat) => '<span>' + escapeHtml(stat.name) + ' · ' + escapeHtml(formatDriverBlockValue(stat.value, stat.is_percent)) + '</span>').join("");
-  const detail = selected && activeTier ? '<article class="user-library-detail"><div class="user-library-detail-head"><div class="user-library-detail-image">' + (activeTier.images?.[userSelectedDriverBlockQuality]?.local_path ? '<img src="' + escapeHtml(activeTier.images[userSelectedDriverBlockQuality].local_path) + '" alt="' + escapeHtml(selected.name || "驱动块") + '">' : "块") + '</div><div><span class="user-result-pill">' + escapeHtml(selected.model + " · " + qualityLabels[userSelectedDriverBlockQuality] + "色 " + activeTier.grade + "级") + '</span><h2>' + escapeHtml(selected.model + " · " + (selected.shape || selected.grid_count + " 格")) + '</h2><p>' + escapeHtml(selected.grid_count + " 格 · " + activeTier.random_slot_count + " 个随机副词条槽 · " + randomStats.length + " 种候选词条") + '</p>' + '</div></div><section class="arc-drive-detail-section"><div class="arc-detail-section-head"><div><h3>品质与形状图</h3><small>切换品质查看对应成长数据</small></div></div><div class="sky-curtain-quality-selector" role="group" aria-label="用户端驱动块品质">' + qualityButtons + '</div></section><section class="arc-drive-detail-section"><div class="arc-detail-section-head"><div><h3>固定主属性</h3><small>强化 +0 至 +' + (activeTier.level?.max ?? 20) + '</small></div><label class="driver-block-level-control">强化 +<output>' + level + '</output><input data-user-driver-level type="range" min="' + (activeTier.level?.min ?? 0) + '" max="' + (activeTier.level?.max ?? 20) + '" value="' + level + '" aria-label="驱动块强化等级"></label></div><div class="user-library-stat-grid">' + statMarkup + '</div></section><section class="user-library-copy"><span>随机副属性池 · ' + randomStats.length + ' 种</span><div class="user-affix-chip-list">' + (randomMarkup || "<span>暂无随机副属性</span>") + '</div></section></article>' : '<div class="user-empty">没有找到符合条件的驱动块。</div>';
-  target.innerHTML = '<div class="user-route-intro"><div><span class="user-section-kicker">图鉴</span><h1 id="userDriverBlockTitle">驱动块</h1><p>浏览型号、形状、品质成长和随机副属性。</p></div><div class="user-route-status"><i></i><span>' + items.length + ' / ' + (driverBlockCatalog.items || []).length + ' 种形状</span></div></div><div class="user-library-toolbar"><label class="user-search"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4 4" stroke="currentColor" stroke-linecap="round"/></svg><input id="userDriverBlockSearch" type="search" value="' + escapeHtml(userDriverBlockSearchQuery) + '" placeholder="搜索型号、形状或副属性" aria-label="搜索驱动块"></label><div class="user-library-filters" role="group" aria-label="驱动块型号筛选">' + modelButtons + '</div></div><div class="user-library-layout"><div class="user-library-grid" aria-label="用户端驱动块列表">' + (cards || '<div class="user-empty">没有找到符合条件的驱动块。</div>') + '</div>' + detail + '</div>';
 }
 
 function activateUserPanel(route) {
@@ -2972,8 +3042,11 @@ function renderUserRouteView(route = userActiveRoute) {
 
 function showUserRoute(route) {
   if (!userRouteLabels[route]) return;
+  const changed = userActiveRoute !== route;
   renderUserRouteView(route);
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (document.body.classList.contains("desktop-mode")) $(".main-content").scrollTop = 0;
+  else window.scrollTo({top:0,behavior:reducedMotion() ? "instant" : "smooth"});
+  if (changed) revealChange($("[data-user-route-panel]:not([hidden])"));
 }
 
 function bindUserRouteNavigation() {
@@ -2984,219 +3057,124 @@ function bindUserRouteNavigation() {
   });
 }
 
-function bindUserCatalogRoutes() {
-  $("#userTeamRoute")?.addEventListener("change", (event) => {
-    const resonanceInput = event.target.closest("[data-user-team-resonance]");
-    const signatureInput = event.target.closest("[data-user-team-signature]");
-    if (!resonanceInput && !signatureInput) return;
-    const input = resonanceInput || signatureInput;
-    const name = input.dataset.userTeamResonance || input.dataset.userTeamSignature;
-    const id = characterData[name]?.id;
-    if (!id) return;
-    const current = userTeamInvestmentState(name);
-    userTeamInvestmentByCharacterId[id] = {
-      resonance: resonanceInput ? Number(resonanceInput.value) : current.resonance,
-      hasSignatureArc: signatureInput ? signatureInput.checked : current.hasSignatureArc
-    };
+function bindUserTeam(target) {
+  function commit() {
     userTeamGenerated = false;
+    userTeamSelectedCandidateIndex = 0;
     userTeamSaveSettings();
     renderUserTeamRoute();
+  }
+  target.addEventListener("change", ({target:input}) => {
+    const {userTeamResonance, userTeamSignature} = input.dataset;
+    const name = userTeamResonance || userTeamSignature;
+    const id = characterData[name]?.id;
+    if (!id) return;
+    const investment = userTeamInvestmentState(name);
+    if (userTeamResonance) investment.resonance = Number(input.value);
+    else investment.hasSignatureArc = input.checked;
+    userTeamInvestmentByCharacterId[id] = investment;
+    commit();
   });
-  $("#userTeamRoute")?.addEventListener("click", (event) => {
-    const rosterAction = event.target.closest("[data-user-team-roster-action]");
-    if (rosterAction) {
-      if (rosterAction.dataset.userTeamRosterAction === "all") userTeamOwnedNames = new Set(Object.keys(characterData).filter(n => window.KekeTeamMechanics.isPlayable(characterData[n].id)));
-      if (rosterAction.dataset.userTeamRosterAction === "clear") {
-        userTeamOwnedNames = new Set();
-        userTeamPinnedCoreNames = [];
-      }
-      userTeamGenerated = false;
-      userTeamSelectedCandidateIndex = 0;
-      userTeamSaveSettings();
-      renderUserTeamRoute();
-      return;
-    }
-
-    const pinButton = event.target.closest("[data-user-team-pin],[data-user-team-unpin]");
-    if (pinButton) {
-      const name = pinButton.dataset.userTeamPin || pinButton.dataset.userTeamUnpin;
+  target.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    const data = button.dataset;
+    const name = data.userTeamPin || data.userTeamUnpin || data.userTeamRoster || data.userTeamInvestmentToggle;
+    if (data.userTeamRosterAction === "all") {
+      userTeamOwnedNames = new Set(Object.keys(characterData).filter(n => window.KekeTeamMechanics.isPlayable(characterData[n].id)));
+    } else if (data.userTeamRosterAction === "clear") {
+      userTeamOwnedNames.clear();
+      userTeamPinnedCoreNames = [];
+    } else if (data.userTeamPin || data.userTeamUnpin) {
       const index = userTeamPinnedCoreNames.indexOf(name);
-      if (index >= 0) {
-        userTeamPinnedCoreNames.splice(index, 1);
-      } else if (userTeamPinnedCoreNames.length >= 3) {
-        notify("最多锁定三位主C，请先取消一位再添加");
-        return;
-      } else if (userTeamOwnedNames.has(name) && userTeamCanPin(name)) {
+      if (index >= 0) userTeamPinnedCoreNames.splice(index,1);
+      else if (userTeamPinnedCoreNames.length >= 3) return notify("最多锁定三位主C，请先取消一位再添加");
+      else if (userTeamOwnedNames.has(name) && userTeamCanPin(name)) {
         userTeamPinnedCoreNames.push(name);
         userTeamExpandedInvestmentNames.add(name);
         userTeamTeamCount = Math.max(userTeamTeamCount, userTeamPinnedCoreNames.length);
       }
-      userTeamGenerated = false;
-      userTeamSelectedCandidateIndex = 0;
-      userTeamSaveSettings();
-      renderUserTeamRoute();
-      return;
-    }
-
-    const investmentToggle = event.target.closest("[data-user-team-investment-toggle]");
-    if (investmentToggle) {
-      const name = investmentToggle.dataset.userTeamInvestmentToggle;
-      if (userTeamExpandedInvestmentNames.has(name)) userTeamExpandedInvestmentNames.delete(name);
-      else userTeamExpandedInvestmentNames.add(name);
-      renderUserTeamRoute();
-      return;
-    }
-
-    const rosterCard = event.target.closest("[data-user-team-roster]");
-    if (rosterCard) {
-      const name = rosterCard.dataset.userTeamRoster;
-      if (userTeamOwnedNames.has(name)) {
-        userTeamOwnedNames.delete(name);
-        userTeamPinnedCoreNames = userTeamPinnedCoreNames.filter((coreName) => coreName !== name);
-      } else {
-        userTeamOwnedNames.add(name);
-      }
-      userTeamGenerated = false;
-      userTeamSelectedCandidateIndex = 0;
-      userTeamSaveSettings();
-      renderUserTeamRoute();
-      return;
-    }
-
-    const groupButton = event.target.closest("[data-user-team-pair],[data-user-team-triple]");
-    if (groupButton) {
-      const attr = userTeamTeamCount === 3 ? "data-user-team-triple" : "data-user-team-pair";
-      const index = Number(groupButton.getAttribute(attr));
-      if (Number.isInteger(index) && index >= 0 && index < 3) {
-        userTeamSelectedCandidateIndex = index;
-        renderUserTeamRoute();
-        $('[' + attr + '="' + index + '"]')?.focus({ preventScroll: true });
-      }
-      return;
-    }
-
-    const candidateButton = event.target.closest("[data-user-team-candidate]");
-    if (candidateButton) {
-      const [teamIndex, index] = candidateButton.dataset.userTeamCandidate.split(":").map(Number);
-      if (teamIndex === 0 && Number.isInteger(index) && index >= 0 && index < 3) {
-        userTeamSelectedCandidateIndex = index;
-        renderUserTeamRoute();
-        $('[data-user-team-candidate="0:' + index + '"]')?.focus({ preventScroll: true });
-      }
-      return;
-    }
-
-    const teamCount = event.target.closest("[data-user-team-count]");
-    if (teamCount) {
-      userTeamTeamCount = userTeamNormalizeCount(Number(teamCount.dataset.userTeamCount));
-      userTeamSelectedCandidateIndex = 0;
-      userTeamGenerated = false;
-      userTeamSaveSettings();
-      renderUserTeamRoute();
-      $('[data-user-team-count="' + userTeamTeamCount + '"]')?.focus({ preventScroll:true });
-      return;
-    }
-
-    if (event.target.closest("[data-user-team-generate]")) {
-      if (!userTeamOwnedNames.size) {
-        notify("先把你的角色纳入角色池");
-        return;
-      }
+    } else if (data.userTeamInvestmentToggle) {
+      if (!userTeamExpandedInvestmentNames.delete(name)) userTeamExpandedInvestmentNames.add(name);
+      return renderUserTeamRoute(true);
+    } else if (data.userTeamRoster) {
+      if (userTeamOwnedNames.delete(name)) userTeamPinnedCoreNames = userTeamPinnedCoreNames.filter(core => core !== name);
+      else userTeamOwnedNames.add(name);
+    } else if (data.userTeamCount) {
+      userTeamTeamCount = userTeamNormalizeCount(Number(data.userTeamCount));
+    } else {
+      const generate = "userTeamGenerate" in data;
+      const index = generate ? 0 : Number(data.userTeamPair ?? data.userTeamTriple ?? data.userTeamCandidate?.split(":")[1]);
+      if (!Number.isInteger(index) || index < 0 || index > 2) return;
+      if (generate && !userTeamOwnedNames.size) return notify("先把你的角色纳入角色池");
       userTeamGenerated = true;
-      userTeamSelectedCandidateIndex = 0;
-      renderUserTeamRoute();
-      const found = $("#userTeamRoute .user-team-member");
-      notify(!found ? "未匹配到完整阵容，请查看缺少的角色或冲突提示" : userTeamTeamCount === 3 ? "已生成互不重复的三队" : userTeamTeamCount === 2 ? "已生成互不重复的双队" : "已按技能配合生成候选阵容");
-    }
-  });
-  $("#userArcDriveRoute")?.addEventListener("input", (event) => {
-    if (event.target.id !== "userArcDriveSearch") return;
-    userArcDriveSearchQuery = event.target.value.trim().toLowerCase();
-    renderUserArcDriveRoute();
-  });
-  $("#userArcDriveRoute")?.addEventListener("change", (event) => {
-    if (event.target.matches("[data-user-arc-level]")) {
-      userArcDriveLevel = Number(event.target.value);
-      renderUserArcDriveRoute();
-    }
-  });
-  $("#userArcDriveRoute")?.addEventListener("click", (event) => {
-    const card = event.target.closest("[data-user-arc-drive-id]");
-    const rank = event.target.closest("[data-user-arc-rank]");
-    if (card) {
-      userSelectedArcDriveId = card.dataset.userArcDriveId;
-      renderUserArcDriveRoute();
+      userTeamSelectedCandidateIndex = index;
+      if (userTeamOutput?.records === teamTemplateRecords()) showUserTeamCandidate(index);
+      else renderUserTeamRoute();
+      if (generate) {
+        notify(!userTeamOutput ? "未匹配到完整阵容，请查看缺少的角色或冲突提示" :
+          userTeamTeamCount === 3 ? "已生成互不重复的三队" : userTeamTeamCount === 2 ? "已生成互不重复的双队" : "已按技能配合生成候选阵容");
+      } else if (!button.isConnected) $$(".user-team-candidate",target)[index]?.focus({preventScroll:true});
       return;
     }
-    if (rank) {
-      userArcDriveRank = Number(rank.dataset.userArcRank) || 1;
+    commit();
+  });
+}
+
+function bindUserCatalogRoutes() {
+  const team = $("#userTeamRoute");
+  if (team) bindUserTeam(team);
+  const view = $("#userExperienceView");
+  if (!view) return;
+  view.addEventListener("input", ({target}) => {
+    const query = () => target.value.trim().toLowerCase();
+    switch (target.id) {
+      case "userArcDriveSearch": userArcDriveSearchQuery = query(); return renderUserArcDriveRoute();
+      case "userSkyCurtainSearch": userSkyCurtainSearchQuery = query(); return renderUserSkyCurtainRoute();
+      case "userDriverBlockSearch": userDriverBlockSearchQuery = query(); return renderUserDriverBlockRoute();
+    }
+    if (!target.matches("[data-user-driver-level]")) return;
+    const item = driverBlockCatalog.items?.find(entry => entry.id === userSelectedDriverBlockId);
+    const tier = item?.qualities?.[userSelectedDriverBlockQuality] || item?.qualities?.gold;
+    userSelectedDriverBlockLevel = Number(target.value);
+    const level = userSelectedDriverBlockLevel - (tier?.level?.min ?? 0);
+    $("output",target.parentNode).textContent = target.value;
+    $$("[data-user-driver-stat]",target.closest("section")).forEach((value,i) => {
+      const stat = tier?.main_stats?.[i];
+      if (stat) value.textContent = formatDriverBlockValue(stat.values?.[level], stat.is_percent);
+    });
+  });
+  view.addEventListener("change", ({target}) => {
+    if (target.matches("[data-user-arc-level]")) {
+      userArcDriveLevel = Number(target.value);
       renderUserArcDriveRoute();
+    } else if (target.matches("[data-user-driver-level]")) {
+      userSelectedDriverBlockLevel = Number(target.value);
+      renderUserDriverBlockRoute();
     }
   });
-  $("#userSkyCurtainRoute")?.addEventListener("input", (event) => {
-    if (event.target.id !== "userSkyCurtainSearch") return;
-    userSkyCurtainSearchQuery = event.target.value.trim().toLowerCase();
-    renderUserSkyCurtainRoute();
-  });
-  $("#userSkyCurtainRoute")?.addEventListener("click", (event) => {
-    const card = event.target.closest("[data-user-sky-curtain-id]");
-    const quality = event.target.closest("[data-user-sky-quality]");
-    if (card) {
-      userSelectedSkyCurtainId = card.dataset.userSkyCurtainId;
+  view.addEventListener("click", ({target}) => {
+    const library = target.closest(".user-library-layout,.user-library-toolbar")?.parentNode;
+    const data = library && target.closest("button")?.dataset;
+    if (!data) return;
+    if (data.userArcDriveId || data.userArcRank) {
+      if (data.userArcDriveId) userSelectedArcDriveId = data.userArcDriveId;
+      else userArcDriveRank = Number(data.userArcRank) || 1;
+      renderUserArcDriveRoute();
+    } else if (data.userSkyCurtainId || data.userSkyQuality) {
+      if (data.userSkyCurtainId) userSelectedSkyCurtainId = data.userSkyCurtainId;
+      else userSkyCurtainQuality = data.userSkyQuality;
       renderUserSkyCurtainRoute();
-      return;
-    }
-    if (quality) {
-      userSkyCurtainQuality = quality.dataset.userSkyQuality;
-      renderUserSkyCurtainRoute();
-    }
-  });
-  $("#userDriverBlockRoute")?.addEventListener("input", (event) => {
-    if (event.target.matches("[data-user-driver-level]")) {
-      const slider = event.target;
-      userSelectedDriverBlockLevel = Number(slider.value);
-      const item = (driverBlockCatalog.items || []).find((entry) => entry.id === userSelectedDriverBlockId);
-      const tier = item?.qualities?.[userSelectedDriverBlockQuality] || item?.qualities?.gold;
-      const levelIndex = userSelectedDriverBlockLevel - (tier?.level?.min ?? 0);
-      const output = slider.closest(".driver-block-level-control")?.querySelector("output");
-      if (output) output.textContent = String(userSelectedDriverBlockLevel);
-      slider.closest(".arc-drive-detail-section")?.querySelectorAll(".user-library-stat-grid > div").forEach((row, index) => {
-        const value = row.querySelector("b");
-        const stat = tier?.main_stats?.[index];
-        if (value && stat) value.textContent = formatDriverBlockValue(stat.values?.[levelIndex], stat.is_percent);
-      });
-      return;
-    }
-    if (event.target.id === "userDriverBlockSearch") {
-      userDriverBlockSearchQuery = event.target.value.trim().toLowerCase();
+    } else if (data.userDriverBlockId || data.userDriverModel || data.userDriverQuality) {
+      if (data.userDriverBlockId) userSelectedDriverBlockId = data.userDriverBlockId;
+      else if (data.userDriverModel) userDriverBlockModelFilter = data.userDriverModel;
+      else {
+        userSelectedDriverBlockQuality = data.userDriverQuality;
+        userSelectedDriverBlockLevel = 20;
+      }
       renderUserDriverBlockRoute();
-    }
-  });
-  $("#userDriverBlockRoute")?.addEventListener("change", (event) => {
-    if (event.target.matches("[data-user-driver-level]")) {
-      userSelectedDriverBlockLevel = Number(event.target.value);
-      renderUserDriverBlockRoute();
-    }
-  });
-  $("#userDriverBlockRoute")?.addEventListener("click", (event) => {
-    const card = event.target.closest("[data-user-driver-block-id]");
-    const model = event.target.closest("[data-user-driver-model]");
-    const quality = event.target.closest("[data-user-driver-quality]");
-    if (card) {
-      userSelectedDriverBlockId = card.dataset.userDriverBlockId;
-      renderUserDriverBlockRoute();
-      return;
-    }
-    if (model) {
-      userDriverBlockModelFilter = model.dataset.userDriverModel;
-      renderUserDriverBlockRoute();
-      return;
-    }
-    if (quality) {
-      userSelectedDriverBlockQuality = quality.dataset.userDriverQuality;
-      userSelectedDriverBlockLevel = 20;
-      renderUserDriverBlockRoute();
-    }
+    } else return;
+    revealChange($(".user-library-detail",library), 6, 0);
   });
 }
 

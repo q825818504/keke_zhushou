@@ -1,19 +1,20 @@
 """Real CPU OCR on synthetic Chinese equipment screenshots and public templates."""
 import sys,json,time,tempfile
 from pathlib import Path
+from unittest.mock import patch
+from PIL import Image
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'desktop'))
 from vision.engine import VisionEngine
 from vision.service import VisionService
 from vision.upstream.integrations.bundled_resources import bundled_config_dir
-from vision.upstream.scanner.ocr_engine import OCREngine
-from vision.upstream.scanner.shape_recognizer import ShapeRecognizer
-from vision.upstream.features.drive_assembly.role_recognition import resolve_role_recognition
-import cv2
+from vision.smoke import sample_image
 result={'samples':[]}
 with tempfile.TemporaryDirectory() as tmp:
     engine=VisionEngine(Path(tmp)/'parser')
     for kind in ('drive','tape'):
-        start=time.monotonic();data=engine.parse(Path('build/ocr-real-fixtures')/(kind+'.png'))
+        path=Path('build/ocr-real-fixtures')/(kind+'.png')
+        if not path.is_file():path=sample_image(Path(tmp),kind)
+        start=time.monotonic();data=engine.parse(path)
         assert len(data['records'])==1,(kind,data.get('error'))
         row=data['records'][0];assert row['category']==kind,(kind,row)
         assert row['sub_attributes'].get('攻击力')==48,row
@@ -21,10 +22,20 @@ with tempfile.TemporaryDirectory() as tmp:
         assert row['main_attributes'] is None,row
         assert data['role']['role_name']=='娜娜莉',data['role']
         result['samples'].append({'kind':kind,'shape':row['shape'],'sub_attributes':row['sub_attributes'],'role':data['role']['role_name'],'seconds':round(time.monotonic()-start,2)})
+        # Compare all fields, including raw OCR boxes, scores and provenance.
+        # At lower resolutions the retry may use a different detector scale.
+        small=Path(tmp)/(kind+'-small.png')
+        with Image.open(path) as original:
+            original.resize((1280,720)).save(small)
+        reduced=engine.parse(small)
+        with patch('vision.engine.same_detector_input',return_value=False):
+            assert data==engine.parse(path),kind+' full-size retry changed'
+            assert reduced==engine.parse(small),kind+' small retry changed'
+    result['full_retry_equivalence']=4
     recognizer=engine.processor.shape_recognizer
     for name in recognizer.templates:
-        img=cv2.imread(str(bundled_config_dir()/'templates'/(name+'.png')),cv2.IMREAD_GRAYSCALE)
-        match=recognizer.recognize(img);assert match['shape_id']==name,match
+        match=recognizer.recognize(str(bundled_config_dir()/'templates'/(name+'.png')))
+        assert match['shape_id']==name,match
     result['shape_templates']=len(recognizer.templates)
     # Invoke the actual scanner classes in a fail-closed guard, without game input.
     for mode in ('mouse','new','gamepad'):

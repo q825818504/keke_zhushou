@@ -1,5 +1,6 @@
 import json,sys,tempfile
 from pathlib import Path
+import os
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'desktop'))
 from vision.service import VisionService
 from inventory.service import InventoryService
@@ -16,7 +17,7 @@ with tempfile.TemporaryDirectory() as tmp:
     empty_profile=inventory.accounts.resolve_uid('987654321098')
     inventory.set_account_note(empty_profile['account'],'测试小号')
     service.start('offline',profile['account'],files=[image_payload(),image_payload()],account_uid='123456789012');service.thread.join()
-    server=public_server(Path('build/desktop/public'),0,vision=service,inventory=inventory)
+    server=public_server(Path(os.environ.get('KEKE_TEST_PUBLIC_ROOT', Path('build/desktop/public'))),0,vision=service,inventory=inventory)
     print(json.dumps({'port':server.server_port}),flush=True)
     try:server.serve_forever()
     finally:server.server_close();service.close()

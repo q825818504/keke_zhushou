@@ -1,13 +1,12 @@
 """Public client: only a read-only asset server and desktop window."""
+import time
+
+_entered = time.time() * 1000
+
 import argparse
 import json
 import sys
 from pathlib import Path
-from inventory.service import InventoryService
-from inventory.ultra_priorities import software_root
-from inventory.account_uid_reader import read_uid
-from vision.service import VisionService
-from native.components import ComponentManager
 from runtime import APP_DATA, UPDATE_DATA, BUNDLE, guarded, launch_window, public_server, single_instance, local_workspace
 
 SMOKE = """(() => {
@@ -41,7 +40,7 @@ SMOKE = """(() => {
  checks.roleBuildModule = typeof window.KekeRoleBuild?.render === 'function';
  checks.ultraPriorities = !!document.querySelector('#userRoleBuildUltraRoute [data-role-build-tab="priorities"]');
  checks.standardRoleBuildModule = typeof window.KekeRoleBuildStandard?.render === 'function';
- return { checks, errors: window.__desktopErrors, title: document.title,
+ return { origin:performance.timeOrigin, navigation:performance.getEntriesByType("navigation")[0].loadEventEnd, checks, errors: window.__desktopErrors, title: document.title,
    characterCount: Object.keys(characterData).length, viewport: [innerWidth,innerHeight] };
 })()"""
 
@@ -80,6 +79,7 @@ def main():
     parser.add_argument('--vision-self-test')
     parser.add_argument('--native-self-test')
     args = parser.parse_args()
+    from native.components import ComponentManager
     if args.native_self_test:
         import subprocess, tempfile, traceback
         from inventory.adapters.nte import NteAdapter
@@ -106,12 +106,15 @@ def main():
         return
     if not (BUNDLE/'release-info.json').is_file() and not args.smoke_report and not single_instance("可可助手", "user"):
         return
-    root = BUNDLE / "public" if (BUNDLE / "public").exists() else Path(__file__).resolve().parents[1] / "build/desktop/public"
+    from inventory.service import InventoryService
+    from inventory.ultra_priorities import software_root
+    from vision.service import VisionService
     vision = VisionService(APP_DATA / "vision-scans")
     components = ComponentManager(APP_DATA / "native-components")
     # Native reads auto-detect the logged-in game UID from the 1.6 host record
     # beside HTGame.exe and bind the matching local account profile.
     def read_game_uid(pid):
+        from inventory.account_uid_reader import read_uid
         return read_uid(pid, directory=components.config.get('game_directory'))
 
     inventory = InventoryService(APP_DATA / "player-inventory", components=components, vision=vision,
@@ -119,7 +122,8 @@ def main():
     server = public_server(root, 0 if args.smoke_report else 8767, workspace=local_workspace if configuration is None else None,
                            inventory=inventory, vision=vision,configuration=configuration,startup_warning=startup_warning,
                            guide_required=guide_required)
-    launch_window("可可助手", "user", server, report=args.smoke_report, screenshot=args.screenshot, smoke_js=SMOKE)
+    smoke = SMOKE.replace("return { origin:", f"return {{ entered:{_entered}, shell:{time.time()*1000}, origin:") if args.smoke_report else SMOKE
+    launch_window("可可助手", "user", server, report=args.smoke_report, screenshot=args.screenshot, smoke_js=smoke)
 
 
 if __name__ == "__main__":

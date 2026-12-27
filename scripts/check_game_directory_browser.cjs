@@ -35,6 +35,7 @@ const root = path.resolve(__dirname, '..');
     });
     await page.goto('http://127.0.0.1:8767/');
     for (const name of ['styles.css','desktop/desktop.css']) await page.addStyleTag({path:path.join(root,name)});
+    await page.addScriptTag({path:path.join(root,'view.js')});
     await page.addScriptTag({path:path.join(root,'vision_scan.js')});
     await page.evaluate(() => window.KekeVision.render());
     const panel = page.locator('#userVisionRoute'), field = panel.locator('#readGameDirectory');

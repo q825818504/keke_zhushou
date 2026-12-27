@@ -1,20 +1,6 @@
 param([switch]$Refresh)
-$ErrorActionPreference = "Stop"
-$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..")).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
-$origin = "https://wiki.mysqil.com"
-$userAgent = "Mozilla/5.0 (compatible; KekeZhushouLocalImporter/1.0)"
-$timestamp = [DateTime]::UtcNow.ToString("o")
+. (Join-Path $PSScriptRoot "mysqil_catalog.ps1")
 $qualityNames = @{ Orange = 'gold'; Purple = 'purple'; Blue = 'blue' }
-
-function Get-Page([string]$Url) {
-    Invoke-WebRequest -Uri $Url -TimeoutSec 45 -UseBasicParsing -UserAgent $userAgent
-}
-
-function Save-Text([string]$Path, [string]$Text) {
-    $parent = Split-Path -Parent $Path
-    New-Item -ItemType Directory -Force -Path $parent | Out-Null
-    [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false))
-}
 
 function Get-LocalPath([string]$UrlPath) {
     $segments = $UrlPath.TrimStart('/').Split('/')
@@ -28,11 +14,11 @@ function Get-LocalPath([string]$UrlPath) {
 }
 
 $indexUrl = "$origin/drivers"
-$indexResponse = Get-Page $indexUrl
+$indexResponse = Get-MysqilPage $indexUrl
 if ($indexResponse.StatusCode -ne 200) { throw "Unexpected driver-block index status: $($indexResponse.StatusCode)" }
 $indexHtml = $indexResponse.Content
 $indexPath = Join-Path $root "data\mysqil\driver-blocks\raw\index.html"
-Save-Text $indexPath $indexHtml
+Save-MysqilText $indexPath $indexHtml
 
 $shapeCountMatch = [regex]::Match($indexHtml, '共\s*(\d+)\s*种形状')
 if (-not $shapeCountMatch.Success) { throw "Could not read shape count from the source driver-block index." }
@@ -85,10 +71,10 @@ try {
     if ((Test-Path -LiteralPath $guidePath) -and -not $Refresh) {
         $guideHtml = [IO.File]::ReadAllText($guidePath, [Text.Encoding]::UTF8)
     } else {
-        $guideResponse = Get-Page $guideUrl
+        $guideResponse = Get-MysqilPage $guideUrl
         if ($guideResponse.StatusCode -ne 200) { throw "HTTP $($guideResponse.StatusCode): $guideUrl" }
         $guideHtml = $guideResponse.Content
-        Save-Text $guidePath $guideHtml
+        Save-MysqilText $guidePath $guideHtml
     }
     if ($guideHtml -notmatch '(?is)<h1\b[^>]*>\s*驱动块\s*</h1>' -or $guideHtml -notmatch 'CC BY-NC-SA 4\.0') { throw "Mechanism guide title or source-license footer did not match." }
     $guideImageUrls = @([regex]::Matches($guideHtml, '(?i)(?:src|data-src)="(?<path>/images/(?:drivers|ui)/[^"?#]+)"') | ForEach-Object { "$origin$($_.Groups['path'].Value)" } | Select-Object -Unique)
@@ -105,16 +91,7 @@ foreach ($url in $guideImageUrls) { [void]$assetUrls.Add($url) }
 
 foreach ($item in $items) {
     $pagePath = Join-Path $root ($item.raw_page -replace '/', '\')
-    if ((Test-Path -LiteralPath $pagePath) -and -not $Refresh) {
-        $html = [IO.File]::ReadAllText($pagePath, [Text.Encoding]::UTF8)
-        $downloaded = $false
-    } else {
-        $page = Get-Page $item.source_url
-        if ($page.StatusCode -ne 200) { throw "HTTP $($page.StatusCode): $($item.source_url)" }
-        $html = $page.Content
-        Save-Text $pagePath $html
-        $downloaded = $true
-    }
+    $html, $downloaded = Read-MysqilDetail $pagePath $item.source_url
     $titleMatch = [regex]::Match($html, '(?is)<h1\b[^>]*>(.*?)</h1>')
     if (-not $titleMatch.Success) { throw "No detail title found: $($item.source_url)" }
     $item.name = ([Net.WebUtility]::HtmlDecode([regex]::Replace($titleMatch.Groups[1].Value, '(?is)<[^>]+>', ' ')) -replace '\s+', ' ').Trim()
@@ -188,7 +165,7 @@ $manifest = [ordered]@{
     items = $items
 }
 $rosterPath = Join-Path $root 'data\mysqil\driver-blocks\roster.json'
-Save-Text $rosterPath (ConvertTo-Json -InputObject $manifest -Depth 16)
+Save-MysqilText $rosterPath (ConvertTo-Json -InputObject $manifest -Depth 16)
 $pagesComplete = @($items | Where-Object { Test-Path -LiteralPath (Join-Path $root ($_.raw_page -replace '/', '\')) }).Count
 $imageCount = @($assetResults | Where-Object { Test-Path -LiteralPath (Join-Path $root ($_.local_path -replace '/', '\')) }).Count
 if ($pagesComplete -ne $expectedPageCount -or $imageCount -ne $assetResults.Count) { throw "Post-download coverage mismatch: pages=$pagesComplete/$expectedPageCount assets=$imageCount/$($assetResults.Count)." }

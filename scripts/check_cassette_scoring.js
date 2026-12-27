@@ -79,8 +79,8 @@ assert.equal(scoring.rank([{ category: "drive" }], cassette, catalogCassette).to
 
 const publicBuilder = fs.readFileSync(path.join(__dirname, "..", "desktop", "prepare_public.py"), "utf8");
 assert.match(publicBuilder, /cassette_scoring\.js/ , "the local user EXE build must copy the shared scorer");
-const publicScriptOrder = publicBuilder.split(/\r?\n/).find(line => line.includes('scripts = "".join')) || "";
-assert.ok(publicScriptOrder.indexOf('"cassette_scoring.js"') < publicScriptOrder.indexOf('"role_build.js"'), "the user bundle must load scoring before role build");
+const publicScriptOrder = publicBuilder.match(/modules = \[([\s\S]*?)\]/)?.[1] || "";
+assert.match(publicScriptOrder, /"cassette_scoring\.js"[\s\S]+"role_build_view\.js"[\s\S]+"role_build\.js"[\s\S]+"role_build_standard\.js"/, "scoring and shared view must precede both role-build controllers");
 
 const driveCatalog = require('../data/knowledge/encyclopedia/driver_blocks.json').items[0];
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);

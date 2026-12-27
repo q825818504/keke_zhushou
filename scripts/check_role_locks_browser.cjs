@@ -1,18 +1,8 @@
 /* Account-scoped persistent PLUS role protection; synthetic UI, no game input. */
-const {chromium}=require('../desktop/node_modules/playwright');
-const {spawn}=require('node:child_process');
-const path=require('node:path'),assert=require('node:assert/strict');
-const root=path.resolve(__dirname,'..');
-(async()=>{
-  const server=spawn(path.join(root,'.venv-ocr/Scripts/python.exe'),['scripts/check_inventory_browser_server.py'],{cwd:root,windowsHide:true});
-  let browser;
-  try{
-    const port=await new Promise((resolve,reject)=>{let text='';server.stdout.on('data',part=>{text+=part;if(text.includes('\n'))try{resolve(JSON.parse(text.split('\n')[0]).port)}catch(error){reject(error)}});server.stderr.on('data',part=>process.stderr.write(part));server.on('exit',code=>reject(Error('fixture '+code)));});
-    browser=await chromium.launch({channel:'chrome',headless:true});
-    const page=await browser.newPage({viewport:{width:1380,height:1000}}),errors=[];
-    page.on('pageerror',error=>errors.push(error.message));
-    await page.goto('http://127.0.0.1:'+port);
-    if(await page.evaluate(async()=>(await(await fetch('/release/status')).json()).show))await page.locator('#releaseNotesDialog button').first().click();
+const assert=require('node:assert/strict');
+
+require('./public_page.cjs').check(async({page,errors,open})=>{
+  await open();
     await page.locator('[data-user-route="role-build-plus"]').click();
     const info=await page.evaluate(()=>({ready:true,account:'lock-fixture-A',account_uid:'123456789012',items:[],characters:
       Object.entries(characterData).filter(([,d])=>d.knowledge?.recommended?.cassette).slice(0,2).map(([name,d],i)=>({character_id:String(1001+i),name,
@@ -53,5 +43,4 @@ const root=path.resolve(__dirname,'..');
     assert.equal(await panel.locator('[data-role-lock]').getAttribute('aria-pressed'),'true','bulk unlock must preserve other UID locks');
     assert.deepEqual(errors,[]);
     console.log('PLUS role locks passed: gray/red state, persistence, account isolation, protected owners forwarded with transfers allowed, unlock.');
-  }finally{if(browser)await browser.close();server.kill();}
-})().catch(error=>{console.error(error);process.exitCode=1;});
+});

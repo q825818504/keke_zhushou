@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { chromium } = require(process.env.KEKE_PLAYWRIGHT_MODULE || "playwright");
+const { chromium } = require(process.env.KEKE_PLAYWRIGHT_MODULE || "../desktop/node_modules/playwright");
 
 (async () => {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -12,7 +12,7 @@ const { chromium } = require(process.env.KEKE_PLAYWRIGHT_MODULE || "playwright")
       await page.locator("#userAdminButton").click();
       await page.locator(".recommendation-editor summary").click();
     };
-    await page.goto("file:///D:/keke_zhushou/index.html");
+    await page.goto(require('node:url').pathToFileURL(require('node:path').resolve(__dirname,'../index.html')).href);
     await page.waitForLoadState("networkidle");
     const sourceDefaults = await page.evaluate(() => JSON.parse(JSON.stringify(window.characterKnowledge)));
 const defaults = await page.evaluate(() => Object.fromEntries(Object.values(characterData).map(data => [data.id, JSON.parse(JSON.stringify(data.knowledge))])));
@@ -21,7 +21,7 @@ const defaults = await page.evaluate(() => Object.fromEntries(Object.values(char
     assert.equal(defaults.zhenhong.terminal.description, correctTerminal, "Zhenhong effective terminal must match the live guide");
     assert.equal(sourceDefaults.zhenhong.recommended.cassette.terminal.description, correctTerminal, "nested source terminal must be corrected too");
     assert.equal(defaults.zhenhong.recommended.cassette.terminal.description, correctTerminal, "nested effective terminal must be corrected too");
-    assert.equal(Object.keys(defaults).length, 25, "all 25 effective role defaults must load");
+    assert.equal(Object.keys(defaults).length, 29, "all 29 effective role defaults must load");
     await page.evaluate(() => localStorage.setItem("keke-character-builds-v1", JSON.stringify({ zhenhong: { weapon: null, cassette: null } })));
     await reload();
     assert.deepEqual(await page.evaluate(() => Object.fromEntries(Object.values(characterData).map(data => [data.id, data.knowledge]))), defaults, "rolled-back overrides cannot clear defaults");
@@ -67,7 +67,7 @@ const defaults = await page.evaluate(() => Object.fromEntries(Object.values(char
     for (const role of reactions) {
       await page.locator(`[data-character="${role.name}"]`).click();
       const text = await page.locator("#roleReactionEnhancements").innerText();
-      if (!role.entries.length) assert.equal(text.trim(), "无", role.name);
+      if (!role.entries.length) assert.equal(text.trim(), "暂无反应强化。可在下方添加。", role.name);
       else for (const entry of role.entries) assert.ok(text.includes(entry.name) && text.includes(entry.description), role.name);
     }
     assert.deepEqual(await page.evaluate(() => window.characterKnowledge), sourceDefaults, "reaction display cannot rewrite character facts");
@@ -79,6 +79,6 @@ const defaults = await page.evaluate(() => Object.fromEntries(Object.values(char
     await page.locator("[data-save-recommendation]").click();
     assert.equal(await page.locator("#recommendationStatus").innerText(), "保存失败");
     assert.deepEqual(errors, []);
-    console.log("Recommendation checks passed: 25 unchanged defaults, old overrides ignored, explicit edit/save/reload, unsaved preview, untouched equipment/characters, exact reset including affixes and terminal, 25 reaction displays, narrow controls and storage error feedback.");
+    console.log("Recommendation checks passed:", reactions.length, "roles, defaults, old overrides, save/reload, unsaved preview, exact reset, reactions, narrow controls and storage failure.");
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

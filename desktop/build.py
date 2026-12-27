@@ -1,5 +1,6 @@
 """Reproducible Windows EXE build. Public and private targets are separate."""
 import argparse
+import gzip
 import json
 from pathlib import Path
 import subprocess
@@ -22,7 +23,31 @@ def make_icon(directory):
     return icon
 
 
+def portable_assets(public):
+    """Prepare static text for direct serving. Keep the developer tree intact."""
+    cache = public.parent / 'precompressed'
+    cache.mkdir(exist_ok=True)
+    manifest = json.loads((public / 'public-manifest.json').read_bytes())
+    packed = manifest['gzip'] = []
+    data = [str(public / 'data') + ';public/data']
+    for path in sorted(public.iterdir()):
+        if not path.is_file() or path.name == 'public-manifest.json':
+            continue
+        if path.suffix in ('.js','.css') and path.stat().st_size >= 1024:
+            packed.append(path.name)
+            encoded = cache / (path.name + '.gz')
+            encoded.write_bytes(gzip.compress(path.read_bytes(), compresslevel=9, mtime=0))
+            path = encoded
+        data.append(str(path) + ';public')
+    index = cache / 'public-manifest.json'
+    index.write_text(json.dumps(manifest, ensure_ascii=False, separators=(',',':')),encoding='utf-8')
+    return [*data, str(index) + ';public']
+
+
 def build(target, dist=None, layout='onefile', app_version='1.0',app_revision=0):
+    # Both local preview layouts run the same client. Only the existing
+    # release layout embeds the signed channel's startup metadata.
+    onedir = layout in ('directory', 'portable')
     default_dist = ROOT / ("dist/windows/admin" if target == "admin" else "dist/windows")
     dist = Path(dist or default_dist).resolve()
     if not dist.is_relative_to((ROOT / "dist").resolve()):
@@ -55,9 +80,16 @@ def build(target, dist=None, layout='onefile', app_version='1.0',app_revision=0)
         manager=ComponentManager(ROOT/'build/native-build-check')
         manager.component_root()
         public = prepare_public(app_version,app_revision)
-        data = [str(public) + ";public", str(ROOT / "desktop/inventory/component-identity.json") + ";inventory", str(ROOT / "desktop/vision/resources") + ";vision/resources", str(ROOT / "desktop/vision/upstream/LICENSE") + ";vision/upstream", str(ROOT / "desktop/vision/upstream/NOTICE.md") + ";vision/upstream", str(ROOT / "desktop/vision/upstream/source-manifest.json") + ";vision/upstream"]
+        data = portable_assets(public) if layout == "portable" else [str(public) + ";public"]
+        data += [str(ROOT / "desktop/inventory/component-identity.json") + ";inventory", str(ROOT / "desktop/vision/resources") + ";vision/resources", str(ROOT / "desktop/vision/upstream/LICENSE") + ";vision/upstream", str(ROOT / "desktop/vision/upstream/NOTICE.md") + ";vision/upstream", str(ROOT / "desktop/vision/upstream/source-manifest.json") + ";vision/upstream"]
         data += [str(ROOT / 'build/native-components') + ';native-components', str(ROOT / 'desktop/native/component-identity.json') + ';native', str(ROOT / 'desktop/native/NOTICE.md') + ';native']
-        data += [str(ROOT/'desktop/assets'/name)+';assets' for name in ('mint-avatar.ico','mint-avatar.png')]
+        # The public directory already supplies the PNG used by the Tk header.
+        data.append(str(ROOT/'desktop/assets/mint-avatar.ico')+';assets')
+        # Frozen OCR always uses vision/resources/models after validating all
+        # three model hashes. The library itself needs only its YAML defaults.
+        from importlib.util import find_spec
+        defaults = Path(find_spec('rapidocr_onnxruntime').origin).with_name('config.yaml')
+        data.append(str(defaults)+';rapidocr_onnxruntime')
         data += [str(ROOT/'desktop/inventory'/name)+';inventory'
                  for name in ('equipment-layouts.json', 'equipment-projection-catalog.json')]
         name = "KekeAssistant"
@@ -72,21 +104,21 @@ def build(target, dist=None, layout='onefile', app_version='1.0',app_revision=0)
     ssl_asset = ssl_runtime_asset()
     if ssl_asset:
         data.append(ssl_asset)
-    args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", '--onedir' if layout=='directory' else '--onefile', "--windowed",
+    args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", '--onedir' if onedir else '--onefile', "--windowed",
             "--name", name, "--icon", str(icon), "--paths", str(ROOT / "scripts"),
             "--distpath", str(dist), "--workpath", str(directory / "pyinstaller"),
             "--specpath", str(directory), "--exclude-module", "pytest"]
     if target=="user":
-        for package in ['rapidocr_onnxruntime','onnxruntime','vgamepad']:
-            args += ['--collect-data',package,'--collect-binaries',package,'--collect-submodules',package]
+        args += ['--collect-data','onnxruntime','--collect-binaries','onnxruntime',
+                 '--collect-submodules','rapidocr_onnxruntime','--collect-all','vgamepad']
     for asset in data:
         args += ["--add-data", asset]
     args += [str(ROOT / ("desktop/" + target + "_entry.py"))]
     subprocess.run(args, check=True)
     exe = dist / (name + ".exe")
-    if layout=='directory': exe=dist/name/(name+'.exe')
+    if onedir: exe=dist/name/(name+'.exe')
     if ssl_asset:
-        if layout == 'directory':
+        if onedir:
             bundled_policy = dist/name/'_internal'/'codex-rejected-cas.pem'
             if not bundled_policy.is_file():
                 raise RuntimeError("Frozen SSL policy data is missing from the application bundle")
@@ -100,7 +132,7 @@ def build(target, dist=None, layout='onefile', app_version='1.0',app_revision=0)
         archive = CArchiveReader(str(exe))
         identity_path = ROOT / "desktop/native/component-identity.json"
         try:
-            if layout == "directory":
+            if onedir:
                 identity_file = exe.parent / "_internal/native/component-identity.json"
                 if not identity_file.is_file():
                     raise RuntimeError("Native component identity is missing from the user bundle")
@@ -143,12 +175,14 @@ def build(target, dist=None, layout='onefile', app_version='1.0',app_revision=0)
         if leaked_uid:
             raise RuntimeError("Legacy UID process-memory modules entered user EXE: " + ", ".join(sorted(leaked_uid)))
         normalized_entries = [entry.replace("\\", "/").lower() for entry in archive.toc]
-        if layout == "directory":
+        if onedir:
             bundle_root = exe.parent / "_internal"
             normalized_entries += [
                 path.relative_to(bundle_root).as_posix().lower()
                 for path in bundle_root.rglob("*") if path.is_file()
             ]
+        if any(entry.startswith("rapidocr_onnxruntime/") and entry.endswith(".onnx") for entry in normalized_entries):
+            raise RuntimeError("Duplicate OCR model in application bundle")
         if any(entry.endswith("kekenativereader.dll") for entry in normalized_entries):
             raise RuntimeError("Legacy UID reader library entered user EXE")
         if "native-components/d3d12.dll" not in normalized_entries:

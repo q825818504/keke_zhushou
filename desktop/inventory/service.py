@@ -9,7 +9,7 @@ import threading
 import time
 import diagnostics
 from .adapters import create_adapter, SessionChanged
-from .contract import SCHEMA_VERSION, DOMAIN_NAMES, migrate_document, validate_domain
+from .contract import write_snapshot, SCHEMA_VERSION, DOMAIN_NAMES, migrate_document, validate_domain
 from .accounts import AccountProfiles, validate_uid
 from .ultra_priorities import UltraPriorities
 
@@ -178,12 +178,7 @@ class InventoryService:
 
     def _write(self, path, value):
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix('.' + secrets.token_hex(6) + '.tmp')
-        try:
-            temporary.write_text(json.dumps(value,ensure_ascii=False,allow_nan=False),encoding='utf-8')
-            os.replace(temporary,path)
-        finally:
-            temporary.unlink(missing_ok=True)
+        write_snapshot(path, value)
 
     def _backup_snapshot(self, path):
         """Preserve the last validated on-disk snapshot without re-encoding it."""

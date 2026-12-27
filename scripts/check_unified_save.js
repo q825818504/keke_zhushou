@@ -67,9 +67,10 @@ async function checkUserRefresh() {
   const fakeElement = () => ({classList:{add(){},remove(){},toggle(){},contains:()=>false},style:{},dataset:{},
     textContent:'',innerHTML:'',value:'',checked:false,disabled:false,hidden:false,
     setAttribute(){},getAttribute:()=>null,appendChild(){},removeChild(){},remove(){},addEventListener(){},append(){},insertBefore(){},click(){}});
-  const context = {window:{addEventListener:(name,fn)=>handlers[name]=fn},document:{addEventListener:()=>{},
+  const context = {window:{addEventListener:(name,fn)=>handlers[name]=fn,
+    KekeUserGuide:{create:()=>({whenClosed:async()=>{}})}},document:{addEventListener:()=>{},
     body:{classList:{add(){},remove(){},toggle(){},contains:()=>false},dataset:{},appendChild(){},setAttribute(){}},
-    documentElement:{classList:{add(){},remove(){}},appendChild(){}},head:{appendChild(){}},
+    documentElement:{dataset:{},classList:{add(){},remove(){}},appendChild(){}},head:{appendChild(){}},
     querySelector:()=>fakeElement(),querySelectorAll:()=>[],createElement:()=>fakeElement(),
     createElementNS:()=>fakeElement(),getElementById:()=>fakeElement(),getElementsByTagName:()=>[]},
     sessionStorage:{getItem:k=>state.get(k)||null,setItem:(k,v)=>state.set(k,v),removeItem:k=>state.delete(k)},

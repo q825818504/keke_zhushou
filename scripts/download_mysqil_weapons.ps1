@@ -1,24 +1,10 @@
 param([switch]$Refresh)
-$ErrorActionPreference = "Stop"
-$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..")).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
-$origin = "https://wiki.mysqil.com"
-$userAgent = "Mozilla/5.0 (compatible; KekeZhushouLocalImporter/1.0)"
-$timestamp = [DateTime]::UtcNow.ToString("o")
+. (Join-Path $PSScriptRoot "mysqil_catalog.ps1")
 
-function Get-Page([string]$Url) {
-    Invoke-WebRequest -Uri $Url -TimeoutSec 45 -UseBasicParsing -UserAgent $userAgent
-}
-
-function Save-Text([string]$Path, [string]$Text) {
-    $parent = Split-Path -Parent $Path
-    New-Item -ItemType Directory -Force -Path $parent | Out-Null
-    [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false))
-}
-
-$indexResponse = Get-Page "$origin/weapons/"
+$indexResponse = Get-MysqilPage "$origin/weapons/"
 if ($indexResponse.StatusCode -ne 200) { throw "Unexpected weapons index status: $($indexResponse.StatusCode)" }
 $indexPath = Join-Path $root "data\mysqil\weapons\raw\index.html"
-Save-Text $indexPath $indexResponse.Content
+Save-MysqilText $indexPath $indexResponse.Content
 $declaredCount = [regex]::Match($indexResponse.Content, '共\s*(\d+)\s*件弧盘')
 if (-not $declaredCount.Success) { throw "Could not read arc-drive count from the source index." }
 $expectedCount = [int]$declaredCount.Groups[1].Value
@@ -42,16 +28,7 @@ if ($items.Count -ne $expectedCount) { throw "Source index declares $expectedCou
 $assetTasks = @{}
 foreach ($item in $items) {
     $pagePath = Join-Path $root "data\mysqil\weapons\$($item.id)\raw\page.html"
-    if ((Test-Path -LiteralPath $pagePath) -and -not $Refresh) {
-        $html = [IO.File]::ReadAllText($pagePath, [Text.Encoding]::UTF8)
-        $downloaded = $false
-    } else {
-        $page = Get-Page $item.source_url
-        if ($page.StatusCode -ne 200) { throw "HTTP $($page.StatusCode): $($item.source_url)" }
-        $html = $page.Content
-        Save-Text $pagePath $html
-        $downloaded = $true
-    }
+    $html, $downloaded = Read-MysqilDetail $pagePath $item.source_url
     if ($html -notmatch [regex]::Escape($item.name)) { throw "Source page name mismatch: $($item.id)" }
     $item | Add-Member -NotePropertyName raw_page -NotePropertyValue "data/mysqil/weapons/$($item.id)/raw/page.html" -Force
     $item | Add-Member -NotePropertyName page_updated -NotePropertyValue $downloaded -Force
@@ -103,5 +80,5 @@ $manifest = [ordered]@{
     items = $items
 }
 $rosterPath = Join-Path $root "data\mysqil\weapons\roster.json"
-Save-Text $rosterPath (ConvertTo-Json -InputObject $manifest -Depth 12)
+Save-MysqilText $rosterPath (ConvertTo-Json -InputObject $manifest -Depth 12)
 Write-Output "SUMMARY items=$($items.Count) pages=$($items.Count) images=$($assetResults.Count) failures=$($failedAssets.Count)"

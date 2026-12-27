@@ -1,6 +1,6 @@
 /* Dense backpack viewer with selectable entries and pending action controls. */
 window.KekeInventoryManagement = (() => {
-  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const esc = escapeHtml;
   const root = () => document.querySelector('#userInventoryManagementRoute');
   const qualityAliases = {
     gold:['5','gold','orange','橙','橙色','金','金色','s'],
@@ -14,10 +14,8 @@ window.KekeInventoryManagement = (() => {
     H_4:'cell4_style1_1', V_4:'cell4_style2_1',
     Trap_4_H:'cell4_style5_1', Trap_4_V:'cell4_style6_1'
   };
-  const toneQuality = value => {
-    const normalized=String(value ?? '').trim().toLowerCase();
-    return Object.entries(qualityAliases).find(([,aliases])=>aliases.includes(normalized))?.[0] || 'unknown';
-  };
+  const qualityByAlias = new Map(Object.entries(qualityAliases).flatMap(([key,values])=>values.map(v=>[v,key])));
+  const toneQuality = value => qualityByAlias.get(String(value ?? '').trim().toLowerCase()) || 'unknown';
   const labelQuality = value => ({gold:'金色',purple:'紫色',blue:'蓝色'})[toneQuality(value)] || (value ? String(value) : '品质未知');
   const icon = type => type === 'drive'
     ? '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 10h28v28H10z"/><path d="M10 19h28M10 29h28M19 10v28M29 10v28"/></svg>'
@@ -59,19 +57,20 @@ window.KekeInventoryManagement = (() => {
   let filters=emptyFilters();
   let selected = new Set(), message = '', loading = false, stateActionBusy = false;
 
-  async function request(path, body) {
-    const options = {cache:'no-store'};
-    if (body) Object.assign(options, {method:'POST', headers:{'Content-Type':'application/json','X-Keke-Inventory':status?.token || ''}, body:JSON.stringify(body)});
-    const response = await fetch(path, options);
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw Error(data.error || '背包管理数据读取失败，请重试。');
-    return data;
-  }
+  const request=(path,body)=>localRequest(path,body,status?.token,{
+    noStore:true, invalid:null, failed:'背包管理数据读取失败，请重试。'
+  });
   function actualSource() { return snapshot?.selected_source || 'none'; }
   function currentRows() {
     return snapshot?.inventory?.equipment?.records?.filter(row => row?.category === 'drive' || row?.category === 'tape') || [];
   }
-  function itemSearchText(row) { return JSON.stringify(row).toLocaleLowerCase(); }
+  // Rows are immutable for a snapshot. Refresh and account changes supply new
+  // objects, even when the two accounts happen to have the same instance ids.
+  const searchText = new WeakMap(), attributes = new WeakMap();
+  function itemSearchText(row) {
+    if (!searchText.has(row)) searchText.set(row,JSON.stringify(row).toLocaleLowerCase());
+    return searchText.get(row);
+  }
   function statKey(stat) {
     let name=String(stat?.name || stat?.names?.zh_cn || stat?.property_id || stat?.id || '').normalize('NFKC');
     const percent=stat?.is_percent===true || stat?.percent===true || /%|百分比|提升/.test(name);
@@ -81,27 +80,26 @@ window.KekeInventoryManagement = (() => {
   }
   function setKey(row) { return cassetteFor(row)?.id || String(row.set_id ?? row.suit_id ?? ''); }
   function matchesFilters(row,f=filters) {
-    const stats=statsFor(row);
-    if(f.sets.length && !f.sets.includes(setKey(row)))return false;
-    if(f.quality.length && !f.quality.includes(toneQuality(row.rarity ?? row.quality ?? row.rarity_candidate)))return false;
-    const states=[];
-    if(row.is_equipped===true)states.push('equipped');
-    if(row.is_locked===true)states.push('locked');
-    if(row.is_discarded===true)states.push('discarded');
-    if(row.is_equipped===false && row.is_locked===false && row.is_discarded===false)states.push('other');
-    if(f.state.length && !f.state.some(x=>states.includes(x)))return false;
-    if(f.main.length && !stats.main.some(x=>f.main.includes(statKey(x))))return false;
-    if(f.subs.length){
-      if(!stats.subs.length)return false;
-      const hits=new Set(stats.subs.map(statKey).filter(x=>f.subs.includes(x))).size;
-      if(f.counts.length ? !f.counts.includes(String(hits)) : hits===0)return false;
+    if (f.sets.length && !f.sets.includes(setKey(row))) return false;
+    if (f.quality.length && !f.quality.includes(toneQuality(row.rarity ?? row.quality ?? row.rarity_candidate))) return false;
+    if (f.state.length && !f.state.some(key => key === "other"
+      ? row.is_equipped === false && row.is_locked === false && row.is_discarded === false
+      : row["is_"+key] === true)) return false;
+    if (!f.main.length && !f.subs.length) return true;
+    if (!attributes.has(row)) {
+      const {main,subs} = statsFor(row);
+      attributes.set(row,{main:main.map(statKey),subs:[...new Set(subs.map(statKey))]});
     }
-    return true;
+    const {main,subs}=attributes.get(row);
+    if (f.main.length && !main.some(key=>f.main.includes(key))) return false;
+    if (!f.subs.length) return true;
+    if (!subs.length) return false;
+    const hits=subs.filter(key=>f.subs.includes(key)).length;
+    return f.counts.length ? f.counts.includes(String(hits)) : hits>0;
   }
-  function filteredRows(f=filters) {
-    return currentRows().filter(row => row.category === category)
-      .filter(row => !query || itemSearchText(row).includes(query.toLocaleLowerCase()))
-      .filter(row=>matchesFilters(row,f));
+  function filteredRows(f=filters, all=currentRows()) {
+    const term = query.toLocaleLowerCase();
+    return all.filter(row => row.category===category && (!term || itemSearchText(row).includes(term)) && matchesFilters(row,f));
   }
   function actionDialog(title,content) {
     return new Promise(resolve=>{
@@ -141,7 +139,14 @@ window.KekeInventoryManagement = (() => {
       dialog.onchange=e=>{const key=e.target.dataset.filter;if(!key)return;draft[key]=[...dialog.querySelectorAll(`[data-filter="${key}"]:checked`)].map(x=>x.value);if(key==='subs'&&!draft.subs.length)draft.counts=[];update();};
       dialog.querySelector('[data-reset]').onclick=()=>{Object.assign(draft,emptyFilters());render();};
       dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();
-      const apply=choose=>{filters=structuredClone(draft);if(choose)selected=new Set(filteredRows().map(x=>x.instance_id));else selected=new Set([...selected].filter(id=>filteredRows().some(x=>x.instance_id===id)));dialog.close();paint();};
+      const apply=choose=>{
+        filters=structuredClone(draft);
+        const rows=filteredRows();
+        const ids=new Set(rows.map(row=>row.instance_id));
+        selected=choose ? ids : new Set([...selected].filter(id=>ids.has(id)));
+        dialog.close();
+        refreshList(rows);
+      };
       dialog.querySelector('[data-apply]').onclick=()=>apply(false);dialog.querySelector('[data-select]').onclick=()=>apply(true);update();
     };
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});render();document.body.append(dialog);
@@ -226,19 +231,16 @@ window.KekeInventoryManagement = (() => {
     const mainStat=stats.main.length ? stats.main.map(statLine).join('') : '<div class="bm-main-stat-value bm-main-stat-missing">未识别</div>';
     const subStats=stats.subs.map(statLine).join('');
     const imageIcon=artPath ? `<img class="bm-item-artwork" data-bm-artwork src="${esc(artPath)}" alt="" loading="lazy">` : '';
-    return `<article class="bm-item-card bm-quality-${quality} is-selectable${checked ? ' is-selected' : ''}" data-bm-card="${esc(identity)}">
+    return `<article class="bm-item-card bm-quality-${quality} is-selectable${checked ? ' is-selected' : ''}" data-bm-card="${esc(identity)}" role="button" tabindex="0" aria-pressed="${checked}">
       <header class="bm-card-head"><span class="bm-item-mark bm-item-mark-${row.category}"><span class="bm-item-art-fallback" ${artPath ? 'hidden' : ''}>${icon(row.category)}</span>${imageIcon}</span><div class="bm-card-title"><small>${esc(kindLabel)}${row.level != null ? ` · Lv.${esc(row.level)}` : ''}</small><b title="${esc(title)}">${esc(title)}</b></div></header>
       <div class="bm-item-meta"><span class="bm-quality-tag">${esc(label)}</span>${setLabel ? `<span>${esc(setLabel)}</span>` : ''}${row.is_equipped === true ? '<span class="bm-equipped-tag">已装备</span>' : ''}</div>
       <div class="bm-main-stat"><small>${stats.inferred ? '主属性 · 推断' : '主属性'}</small>${mainStat}</div>
       <div class="bm-stat-list"><small class="bm-stat-heading">副属性</small>${subStats || '<span class="bm-no-stats">此记录未包含副属性</span>'}</div>
     </article>`;
   }
-  function paint() {
-    const host = root(); if (!host) return;
-    const profiles = status?.account_profiles || [];
-    const selectedProfile = profiles.find(row => row.account === account);
-    const all = currentRows();
-    const rows = filteredRows();
+  let list;
+  function updateSelection() {
+    const {host,all,rows,nodes} = list;
     const chosenCount = selected.size;
     const selectedRows = all.filter(row => selected.has(row.instance_id));
     const nativeSource = actualSource() === 'native' && snapshot?.inventory?.equipment?.source?.adapter === 'nte-native-v1';
@@ -255,27 +257,75 @@ window.KekeInventoryManagement = (() => {
     const nativeActionHint = !selectedRows.length ? '先选择装备' : !nativeSource ? '仅支持 DLL 原生库存；OCR 操作尚未接入' : !riskEnabled ? '请先在“读取数据”启用风险模式' : stateOperationBusy ? '当前有读取或装备操作正在进行' : '';
     const lockDisabled = operationDisabled || !lockKnown;
     const discardDisabled = operationDisabled || !discardKnown;
-    const stateMessage = stateJob?.running ? `${stateJob.message} · ${stateJob.completed || 0}/${stateJob.total || 0}` : '';
-    const dataHint = '当前账号还没有可预览的背包数据。';
-    const label = actualSource() === 'native' ? '原生库存' : actualSource().startsWith('ocr:') ? '截图扫描记录' : '无数据';
+    const toolbar = host.querySelector('.bm-toolbar-actions');
+    const actions = `<button type="button" class="bm-action-button bm-action-lock" data-bm-action="lock" ${lockDisabled?'disabled':''} title="${esc(lockDisabled ? (!lockKnown && selectedRows.length ? '所选装备状态未知，无法安全修改' : nativeActionHint) : '修改游戏内锁定状态')}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>${lockLabel}</span></button><button type="button" class="bm-action-button bm-action-discard" data-bm-action="discard" ${discardDisabled?'disabled':''} title="${esc(discardDisabled ? (!discardKnown && selectedRows.length ? '所选装备状态未知，无法安全修改' : nativeActionHint) : '修改游戏内弃置标记')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg><span>${discardLabel}</span></button>${stateJob?.running?'<button type="button" class="bm-action-button" data-bm-action="cancel-state">停止后续操作</button>':''}`;
+    if (list.actions !== actions) toolbar.innerHTML = list.actions = actions;
+    host.querySelector('.bm-list-controls > span').innerHTML = `显示 <b>${rows.length ? `1–${rows.length}` : '0'}</b> / ${rows.length} 件 <i>·</i> ${chosenCount} 件已选`;
+    for (const row of rows) {
+      const node=nodes.get(row);
+      const checked=selected.has(row.instance_id);
+      if (node.classList.contains('is-selected') !== checked) {
+        node.classList.toggle('is-selected',checked);
+        node.setAttribute('aria-pressed',checked);
+      }
+    }
+  }
+
+  function refreshList(rows=filteredRows(filters,list.all)) {
+    const {host,grid} = list;
+    host.querySelector('[data-bm-action="filters"]').textContent='筛选与批量选择'+(Object.values(filters).some(x=>x.length)?' · 已启用':'');
+    if (grid) {
+      const layout = rows.length ? 'bm-item-grid' : 'bm-empty';
+      if (grid.className !== layout) grid.className = layout;
+      list.nodes=cardList(grid,rows,card,list.all,
+        '<h2>没有符合条件的条目</h2><p>清空搜索内容或切换物品类别。</p>');
+    }
+    list.rows=rows;
+    updateSelection();
+  }
+
+  function mount(host) {
+    const all = currentRows();
     host.innerHTML = `<section class="bm-workspace">
       <header class="bm-header"><div><h1>背包管理</h1><p>选择空幕或驱动块并标记弃置，再到游戏内筛选“已弃置”，选择材料并分解。</p></div>
-        <div class="bm-data-selectors"><label>UID / 账号<select id="bmAccount" ${loading ? 'disabled' : ''}>${profiles.map(row => `<option value="${esc(row.account)}" ${row.account===account?'selected':''}>${esc(row.display_name)}</option>`).join('') || `<option value="${esc(account)}">${esc(selectedProfile?.display_name || '尚无账号资料')}</option>`}</select></label><label>读取数据<select id="bmSource" ${loading ? 'disabled' : ''}>${sourceOptions()}</select></label><button type="button" class="bm-refresh" data-bm-action="refresh" ${loading ? 'disabled' : ''} aria-label="刷新背包数据" title="刷新背包数据"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 9a7 7 0 0 1 11.5-2L20 12M4 12l2.4 5a7 7 0 0 0 11.5-2"/></svg></button></div>
+        <div class="bm-data-selectors"><label>UID / 账号<select id="bmAccount"></select></label><label>读取数据<select id="bmSource">${sourceOptions()}</select></label><button type="button" class="bm-refresh" data-bm-action="refresh" aria-label="刷新背包数据" title="刷新背包数据"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 9a7 7 0 0 1 11.5-2L20 12M4 12l2.4 5a7 7 0 0 0 11.5-2"/></svg></button></div>
       </header>
-      <div class="bm-toolbar"><div class="bm-kind-tabs" role="group" aria-label="物品类型"><button type="button" data-bm-kind="tape" aria-pressed="${category==='tape'}">空幕 <b>${all.filter(row=>row.category==='tape').length}</b></button><button type="button" data-bm-kind="drive" aria-pressed="${category==='drive'}">驱动块 <b>${all.filter(row=>row.category==='drive').length}</b></button></div>
-        <div class="bm-toolbar-actions" role="group" aria-label="所选条目操作"><button type="button" class="bm-action-button bm-action-lock" data-bm-action="lock" ${lockDisabled?'disabled':''} title="${esc(lockDisabled ? (!lockKnown && selectedRows.length ? '所选装备状态未知，无法安全修改' : nativeActionHint) : '修改游戏内锁定状态')}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>${lockLabel}</span></button><button type="button" class="bm-action-button bm-action-discard" data-bm-action="discard" ${discardDisabled?'disabled':''} title="${esc(discardDisabled ? (!discardKnown && selectedRows.length ? '所选装备状态未知，无法安全修改' : nativeActionHint) : '修改游戏内弃置标记')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg><span>${discardLabel}</span></button>${stateJob?.running?'<button type="button" class="bm-action-button" data-bm-action="cancel-state">停止后续操作</button>':''}</div></div>
-      <div class="bm-list-controls"><div class="bm-bulk-actions"><button type="button" data-bm-action="filters">筛选与批量选择${Object.values(filters).some(x=>x.length)?" · 已启用":""}</button><button type="button" data-bm-action="select-visible">全选筛选结果</button><button type="button" data-bm-action="clear-selection">清空选择</button></div><span>显示 <b>${rows.length ? `1–${rows.length}` : '0'}</b> / ${rows.length} 件 <i>·</i> ${chosenCount} 件已选</span></div>
-      <div class="bm-search-row"><label class="bm-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="bmSearch" type="search" value="${esc(query)}" placeholder="搜索名称、套装、词条或驱动形状" aria-label="搜索背包条目"></label></div>
-      <div class="bm-status-line" role="status" aria-live="polite">${esc(message || stateMessage || (actualSource()==='none' ? dataHint : `${label} · ${formatSaved(snapshot?.inventory?.equipment?.saved_at) || '保存时间未知'}${snapshot?.inventory?.equipment?.coverage?.collection_complete === false ? ' · 当前为部分记录' : ''}`))}</div>
-      ${!all.length ? `<div class="bm-empty"><h2>${actualSource()==='none' ? '没有可预览的数据' : '这份快照没有空幕或驱动块'}</h2><p>${actualSource()==='none' ? '先在“读取数据”中读取游戏数据或导入截图。' : '切换另一份读取数据，或返回读取数据页新增一份快照。'}</p>${actualSource()==='none' ? '<button type="button" data-bm-action="read-data">前往读取数据</button>' : ''}</div>` : rows.length ? `<div class="bm-item-grid">${rows.map(card).join('')}</div>` : '<div class="bm-empty"><h2>没有符合条件的条目</h2><p>清空搜索内容或切换物品类别。</p></div>'}
+      <div class="bm-toolbar"><div class="bm-kind-tabs" role="group" aria-label="物品类型"><button type="button" data-bm-kind="tape">空幕 <b>${all.filter(row=>row.category==='tape').length}</b></button><button type="button" data-bm-kind="drive">驱动块 <b>${all.filter(row=>row.category==='drive').length}</b></button></div>
+        <div class="bm-toolbar-actions" role="group" aria-label="所选条目操作"></div></div>
+      <div class="bm-list-controls"><div class="bm-bulk-actions"><button type="button" data-bm-action="filters">筛选与批量选择</button><button type="button" data-bm-action="select-visible">全选筛选结果</button><button type="button" data-bm-action="clear-selection">清空选择</button></div><span aria-live="polite"></span></div>
+      <div class="bm-search-row"><label class="bm-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="bmSearch" type="search" placeholder="搜索名称、套装、词条或驱动形状" aria-label="搜索背包条目"></label></div>
+      <div class="bm-status-line" role="status" aria-live="polite"></div>
+      ${!all.length ? `<div class="bm-empty"><h2>${actualSource()==='none' ? '没有可预览的数据' : '这份快照没有空幕或驱动块'}</h2><p>${actualSource()==='none' ? '先在“读取数据”中读取游戏数据或导入截图。' : '切换另一份读取数据，或返回读取数据页新增一份快照。'}</p>${actualSource()==='none' ? '<button type="button" data-bm-action="read-data">前往读取数据</button>' : ''}</div>` : '<div class="bm-item-grid"></div>'}
     </section>`;
-    host.querySelector('#bmAccount')?.addEventListener('change', event => switchAccount(event.target.value));
-    const sourceSelect=host.querySelector('#bmSource'); if(sourceSelect) sourceSelect.value=sourceChoice;
-    sourceSelect?.addEventListener('change', event => switchSource(event.target.value));
-    host.querySelector('#bmSearch')?.addEventListener('input', event => {
-      const position=event.target.selectionStart; query=event.target.value; paint();
-      const input=host.querySelector('#bmSearch'); input?.focus(); input?.setSelectionRange(position,position);
-    });
+    list={host, snapshot, all, grid:host.querySelector('.bm-item-grid')};
+    host.querySelector('#bmAccount').onchange = event => switchAccount(event.target.value);
+    host.querySelector('#bmSource').onchange = event => switchSource(event.target.value);
+    host.querySelector('#bmSearch').oninput = event => {
+      query=event.target.value;
+      refreshList();
+    };
+  }
+
+  function paint() {
+    const host = root(); if (!host) return;
+    // Progress may change every 400 ms. Invalidate all cards on a new snapshot,
+    // including a refresh of the same account with identical equipment IDs.
+    if (list?.host !== host || list.snapshot !== snapshot || !host.firstElementChild) mount(host);
+    const profiles = status?.account_profiles || [];
+    const options = profiles.map(row => `<option value="${esc(row.account)}" ${row.account===account?'selected':''}>${esc(row.display_name)}</option>`).join('')
+      || `<option value="${esc(account)}">尚无账号资料</option>`;
+    if (list.options !== options) host.querySelector('#bmAccount').innerHTML = list.options = options;
+    host.querySelectorAll('.bm-data-selectors select,.bm-refresh').forEach(node => node.disabled = loading);
+    host.querySelector('#bmSource').value = sourceChoice;
+    const search = host.querySelector('#bmSearch');
+    if (search.value !== query) search.value = query;
+    for (const button of host.querySelectorAll('[data-bm-kind]')) button.setAttribute('aria-pressed',button.dataset.bmKind === category);
+    const stateJob = status?.state_action_job;
+    const stateMessage = stateJob?.running ? `${stateJob.message} · ${stateJob.completed || 0}/${stateJob.total || 0}` : '';
+    const label = actualSource() === 'native' ? '原生库存' : actualSource().startsWith('ocr:') ? '截图扫描记录' : '无数据';
+    host.querySelector('.bm-status-line').textContent = message || stateMessage || (actualSource()==='none' ? '当前账号还没有可预览的背包数据。' :
+      `${label} · ${formatSaved(snapshot?.inventory?.equipment?.saved_at) || '保存时间未知'}${snapshot?.inventory?.equipment?.coverage?.collection_complete === false ? ' · 当前为部分记录' : ''}`);
+    refreshList();
   }
   async function loadData() {
     if (loading) return;
@@ -342,13 +392,17 @@ window.KekeInventoryManagement = (() => {
   }
   function handleClick(event) {
     const kind=event.target.closest('[data-bm-kind]');
-    if (kind) { category=kind.dataset.bmKind; filters=emptyFilters(); selected.clear(); paint(); return; }
+    if (kind) {
+      category=kind.dataset.bmKind; filters=emptyFilters(); selected.clear(); paint();
+      revealChange(list.grid);
+      return;
+    }
     const actionButton=event.target.closest('[data-bm-action]');
     if (actionButton) {
       const action=actionButton.dataset.bmAction;
       if (action==='filters') { openFilters(); return; }
-      if (action==='select-visible') { selected=new Set(filteredRows().map(x=>x.instance_id)); paint(); return; }
-      if (action==='clear-selection') { selected.clear(); paint(); return; }
+      if (action==='select-visible') { selected=new Set(list.rows.map(x=>x.instance_id)); updateSelection(); return; }
+      if (action==='clear-selection') { selected.clear(); updateSelection(); return; }
       if (action==='refresh') { loadData(); return; }
       if (action==='read-data') { window.showUserRoute?.('vision'); return; }
       if (action==='lock') { performStateAction('locked'); return; }
@@ -364,23 +418,29 @@ window.KekeInventoryManagement = (() => {
         selected.clear();
         selected.add(id);
       }
-      paint(); return;
+      updateSelection(); return;
     }
   }
   function bind() {
     const host=root(); if (!host || host.dataset.bound==='true') return;
     host.dataset.bound='true'; host.addEventListener('click',handleClick);
+    host.addEventListener('keydown',event=>{
+      if (event.target.matches('[data-bm-card]') && ['Enter',' '].includes(event.key)) {
+        event.preventDefault();
+        if (!event.repeat) handleClick(event);
+      }
+    });
     document.addEventListener('keydown',event=>{
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase()!=='a') return;
       const target=event.target instanceof Element ? event.target : null;
       if (target?.closest('input,textarea,select,[contenteditable="true"]')) return;
       const activeHost=root();
       if (!activeHost?.getClientRects().length) return;
-      const rows=filteredRows();
-      if (!rows.length) return;
+      const rows=list?.rows;
+      if (!rows?.length) return;
       event.preventDefault();
       selected=new Set(rows.map(row=>row.instance_id));
-      paint();
+      updateSelection();
     });
     host.addEventListener('error',event=>{
       if (event.target.matches?.('[data-bm-artwork]')) {
@@ -392,12 +452,11 @@ window.KekeInventoryManagement = (() => {
       window.addEventListener(name,event=>{
         if (event.detail?.account && event.detail.account !== account) return;
         if (event.detail?.account) account=event.detail.account;
-        if (event.detail?.source && event.detail.account===account && event.detail.source===actualSource()) sourceChoice='auto';
         sourceChoice='auto'; selected.clear(); loadData();
       });
     }
   }
-  function render() { bind(); paint(); loadData(); }
+  function render() { bind(); loadData(); }
   function renderPreview(example) {
     if (!document.body.classList.contains('guide-demo')) return;
     ({account, status, snapshot, category} = example);

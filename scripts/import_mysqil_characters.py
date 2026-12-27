@@ -8,49 +8,22 @@ from __future__ import annotations
 import hashlib, json, re, time, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
-from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
+
+if __package__:
+    from .mysqil_html import VOID, Element, TreeParser as Parser, parse
+else:
+    from mysqil_html import VOID, Element, TreeParser as Parser, parse
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = "https://wiki.mysqil.com"
 SOURCE = "Mysqil · 环世全鉴"
 LICENSE = "CC BY-NC-SA 4.0"
 UA = "Mozilla/5.0 (compatible; KekeZhushouLocalImporter/1.0)"
-VOID = {"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
 LAST_REQUEST = 0.0
 HTTP_CACHE = {}
 
-class Element:
-    def __init__(self, tag, attrs, parent=None):
-        self.tag, self.attrs, self.parent, self.children = tag, dict(attrs), parent, []
-    def text(self):
-        return "".join(x.text() if isinstance(x, Element) else x for x in self.children)
-    def descendants(self, tag=None):
-        for child in self.children:
-            if isinstance(child, Element):
-                if tag is None or child.tag == tag: yield child
-                yield from child.descendants(tag)
-    def classes(self):
-        return set((self.attrs.get("class") or "").split())
-    def direct(self):
-        return [x for x in self.children if isinstance(x, Element)]
-
-class Parser(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True); self.root=Element("root",[]); self.stack=[self.root]
-    def handle_starttag(self, tag, attrs):
-        node=Element(tag,attrs,self.stack[-1]); self.stack[-1].children.append(node)
-        if tag not in VOID: self.stack.append(node)
-    def handle_startendtag(self, tag, attrs): self.stack[-1].children.append(Element(tag,attrs,self.stack[-1]))
-    def handle_endtag(self, tag):
-        for i in range(len(self.stack)-1,0,-1):
-            if self.stack[i].tag==tag: self.stack=self.stack[:i]; break
-    def handle_data(self, value):
-        if value: self.stack[-1].children.append(value)
-
 def clean(value): return re.sub(r"\s+"," ",value).strip()
-def parse(raw):
-    p=Parser(); p.feed(raw); return p.root
 def find_heading(root, label):
     return next((n for n in root.descendants() if n.tag in {"h1","h2","h3","h4"} and clean(n.text())==label),None)
 def parent_where(node, predicate):

@@ -35,17 +35,18 @@ def prepare_public(app_version='1.0',app_revision=0) -> Path:
     view.select_one(".user-eyebrow").decompose()
     view.select_one(".user-footer").decompose()
     toast = soup.select_one("#toast")
-    bundles = [tag["src"] for tag in soup.select("script[src]") if tag["src"].startswith("data/knowledge/")]
     from public_config import export_config
-    export_config(ROOT, OUTPUT)
-    bundles=['public-config.js']
+    catalog_assets = export_config(ROOT, OUTPUT)['assets']
     (OUTPUT/'public-config.js').write_text('// Public JSON bindings are served by the local runtime.\n',encoding='utf-8')
-    (OUTPUT / "drive_layout_solver.js").write_bytes((ROOT / "drive_layout_solver.js").read_bytes())
-    (OUTPUT / "cassette_scoring.js").write_bytes((ROOT / "cassette_scoring.js").read_bytes())
-    for script in ('loadout_optimizer.js','loadout_worker.js'):
-        (OUTPUT / script).write_bytes((ROOT / script).read_bytes())
-    (OUTPUT / "terminal_puzzle.js").write_bytes((ROOT / "terminal_puzzle.js").read_bytes())
-    (OUTPUT / "styles.css").write_bytes((ROOT / "styles.css").read_bytes())
+    # Single explicit allowlist for the local scripts and their load order.
+    modules = [
+        "view.js", "cassette_scoring.js", "drive_layout_solver.js", "terminal_puzzle.js",
+        "inventory_sync.js", "inventory_management.js", "native_assembly_planner.js",
+        "native_assembly.js", "role_build_ultra.js", "role_build_view.js",
+        "role_build.js", "role_build_standard.js", "vision_scan.js",
+    ]
+    for asset in [*modules, "loadout_optimizer.js", "loadout_worker.js", "styles.css"]:
+        shutil.copyfile(ROOT / asset, OUTPUT / asset)
     (OUTPUT / "desktop.css").write_bytes((ROOT / "desktop/desktop.css").read_bytes())
     (OUTPUT / "desktop.js").write_bytes((ROOT / "desktop/user_chrome.js").read_bytes())
     for asset in ("guide_lessons.js", "user_guide.js", "guide_preview.js", "user_guide.css"):
@@ -67,15 +68,7 @@ def prepare_public(app_version='1.0',app_revision=0) -> Path:
         'for (const kind of ["weapon","cassette"]) if (override?.[kind]) recommended[kind] = JSON.parse(JSON.stringify(override[kind]));'
         'if (override?.terminal_puzzle) recommended.terminal_puzzle = JSON.parse(JSON.stringify(override.terminal_puzzle));'
         'return { ...original, recommended }; } };', encoding="utf-8")
-    subprocess.run(["node", str(ROOT / "desktop/compile_user.cjs"), str(OUTPUT / "app.js")], check=True)
-    (OUTPUT / "inventory_sync.js").write_bytes((ROOT / "inventory_sync.js").read_bytes())
-    (OUTPUT / "inventory_management.js").write_bytes((ROOT / "inventory_management.js").read_bytes())
-    (OUTPUT / "vision_scan.js").write_bytes((ROOT / "vision_scan.js").read_bytes())
-    (OUTPUT / "native_assembly.js").write_bytes((ROOT / "native_assembly.js").read_bytes())
-    (OUTPUT / "native_assembly_planner.js").write_bytes((ROOT / "native_assembly_planner.js").read_bytes())
-    (OUTPUT / "role_build_ultra.js").write_bytes((ROOT / "role_build_ultra.js").read_bytes())
-    (OUTPUT / "role_build.js").write_bytes((ROOT / "role_build.js").read_bytes())
-    (OUTPUT / "role_build_standard.js").write_bytes((ROOT / "role_build_standard.js").read_bytes())
+    ranks = subprocess.check_output(["node", str(ROOT / "desktop/compile_user.cjs"), str(OUTPUT / "app.js"), "--ratings"])
     nav = '<nav id="userPrimaryNav" aria-label="功能导航">'
     for route, label in [("team", "自动配队"), ("characters", "角色"), ("arc-drives", "弧盘"), ("cassettes", "空幕"), ("drive-blocks", "驱动块"), ("role-build", "角色配装"), ("role-build-plus", "角色配装"), ("role-build-ultra", "角色配装"), ("inventory", "背包数据"), ("vision", "读取数据")]:
         if route == 'inventory':
@@ -84,7 +77,8 @@ def prepare_public(app_version='1.0',app_revision=0) -> Path:
         badge = soup.select_one(f'#userPrimaryNav [data-user-route="{route}"] .{route}') if route.startswith('role-build-') else None
         nav += '<button class="user-primary-nav-item" type="button" data-user-route="' + route + '">' + label + (str(badge) if badge else '') + '</button>'
     nav += "</nav>"
-    scripts = "".join('<script src="' + path + '"></script>' for path in bundles + ["recommendations.js", "cassette_scoring.js", "drive_layout_solver.js", "terminal_puzzle.js", "inventory_sync.js", "inventory_management.js", "native_assembly_planner.js", "native_assembly.js", "role_build_ultra.js", "role_build.js", "role_build_standard.js", "vision_scan.js", "app.js"])
+    def scripts(*names):
+        return "".join(f'<script src="{name}" defer></script>' for name in names)
     head = (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -104,24 +98,25 @@ def prepare_public(app_version='1.0',app_revision=0) -> Path:
         '<span>使用说明</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></aside>'
         '<main class="main-content"><header class="topbar"><div class="breadcrumb"><span>可可助手</span>'
         '<strong id="activeBreadcrumb">自动配队</strong></div></header>' +
-        str(view) + '</main></div>' + str(toast) + scripts
+        str(view) + '</main></div>' + str(toast) +
+        scripts("public-config.js", "recommendations.js", *modules, "app.js")
     )
-    html = (head + '<link rel="stylesheet" href="user_guide.css"><script src="guide_lessons.js"></script>'
-            '<script src="user_guide.js"></script>'
-            '<script src="desktop.js"></script></head><body class="desktop-mode user-mode">'
+    html = (head + '<link rel="stylesheet" href="user_guide.css">'
+            + scripts("guide_lessons.js","user_guide.js","desktop.js")
+            + '</head><body class="desktop-mode user-mode">'
             + content + '</body></html>')
     (OUTPUT / "index.html").write_text(html, encoding="utf-8")
     # Same views, own JS state. No desktop startup, service calls or user input in the demo.
     preview = (head + """<meta http-equiv="Content-Security-Policy" content="connect-src 'none'">"""
                '</head><body class="desktop-mode user-mode guide-demo" inert>' + content
-               + '<script src="guide_preview.js"></script></body></html>')
+               + scripts("guide_preview.js") + '</body></html>')
     (OUTPUT / "guide-preview.html").write_text(preview, encoding="utf-8")
     # Only local images actually referenced by the public bundles enter the release.
     references = set()
     for file in OUTPUT.rglob("*.js"):
         references.update(re.findall(r'data/[^"\s]+?\.(?:webp|png|jpe?g|gif|svg)', file.read_text(encoding="utf-8")))
     missing = []
-    for relative in references:
+    for relative in references.difference(catalog_assets):
         source = (ROOT / relative).resolve()
         if not source.is_relative_to(ROOT) or not source.is_file():
             missing.append(relative)
@@ -146,7 +141,7 @@ def prepare_public(app_version='1.0',app_revision=0) -> Path:
                            if name.startswith("data/mysqil/") and re.search(r"/raw/.*\.html?$", name, re.IGNORECASE)]
     if archived_wiki_pages:
         raise RuntimeError("Raw Wiki HTML archives must not enter the user release; ship normalized data and local assets only.")
-    forbidden_files = {"admin_bridge.js", "team_manager.js", "reactions.js", "character_recommendations.js"}
+    forbidden_files = {"admin_bridge.js", "editor.css", "terminal_editor.js", "team_manager.js", "reactions.js", "character_recommendations.js"}
     if forbidden_files.intersection(Path(name).name for name in files):
         raise RuntimeError("Private module entered public release")
     if any(name.startswith((".git/", ".planning/", "scripts/")) for name in files):
@@ -154,9 +149,9 @@ def prepare_public(app_version='1.0',app_revision=0) -> Path:
     page = BeautifulSoup(html, "html.parser")
     if page.select("#userAdminButton, #roleManagementView, #guideManagerView, #repoSyncDialog"):
         raise RuntimeError("Admin DOM entered public release")
-    manifest = {"schema": 1, "version": app_version, "built_at": datetime.now(timezone.utc).isoformat(), "files": files}
+    manifest = {"schema": 1, "version": app_version, "built_at": datetime.now(timezone.utc).isoformat(), "files": files, "team_ratings": json.loads(ranks)}
     (OUTPUT / "public-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    print("Public release: " + str(len(files)) + " files; " + str(len(references)) + " referenced images.")
+    print(f"Public release: {len(files)} files; {len(references.union(catalog_assets))} referenced images.")
     return OUTPUT
 
 

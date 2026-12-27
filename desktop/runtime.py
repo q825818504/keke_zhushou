@@ -12,9 +12,10 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit, parse_qs
 import mimetypes
+import gzip
+from functools import lru_cache
 import hashlib
 import secrets
-import webview
 import diagnostics
 
 APP_DATA = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "KekeAssistant"
@@ -66,17 +67,20 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
     release_ready=False
     manifest = json.loads((root / "public-manifest.json").read_text(encoding="utf-8"))
     allowed = set(manifest["files"]) | {"public-manifest.json"}
+    packed = set(manifest.get("gzip", [])) & allowed
     knowledge_files = {name for name in allowed if name.startswith("data/knowledge/") and name.endswith(".js")}
 
     def data_root():
         return workspace() if callable(workspace) else workspace
 
     def source_for(relative):
-        local = configuration or data_root()
         image = relative.startswith('data/' if configuration else 'data/resources/') and Path(relative).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif"}
         if relative not in allowed and not image:
             return None
-        if local and (relative in knowledge_files or image):
+        if relative not in knowledge_files and not image:
+            return root / relative
+        local = configuration or data_root()
+        if local:
             source = (local / relative).resolve()
             boundary = local / ('data' if configuration else "data/resources" if image else "data/knowledge")
             if source.is_relative_to(boundary.resolve()) and source.is_file():
@@ -97,35 +101,68 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
                     digest.update(str(source.stat().st_mtime_ns).encode())
         return digest.hexdigest()
 
-    # (stamp, payload, gzip_payload) 只按 single-key 赋值发布，读侧一次取出，避免并发读写撕裂。
-    config_cache = {'value': None}
+    # Cache by the selected configuration and file identity, including atomic
+    # replacements. Do not copy player snapshots or API responses into this cache.
+    config_lock = threading.Lock()
 
-    def public_config_payload(directory):
-        """与原先的内联表达式逐字节一致；config.json 未变化时复用上次结果。
+    @lru_cache(maxsize=1)
+    def public_config_payload(directory, stamp):
+        from update_protocol import parse_config
+        raw = (Path(directory) / 'config.json').read_bytes()
+        bindings = parse_config(raw)['bindings']
+        # Hints are compiled locally, never accepted from a downloadable config.
+        # The check and parsing both use the same bytes, even during replacement.
+        if 'team_ratings' in manifest:
+            bundled = hashlib.sha256(raw).hexdigest() == manifest['files'].get('config.json')
+            bindings['kekeTeamRatings'] = manifest['team_ratings'] if bundled else None
+        def assignment(key, value):
+            # Treat all downloaded values as JSON data, including "__proto__".
+            data = json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+            return f'window[{json.dumps(key)}]=JSON.parse({json.dumps(data, ensure_ascii=False)});'
+        payload = '\n'.join(assignment(k,v) for k,v in bindings.items()).encode('utf-8', 'backslashreplace')
+        return payload, gzip.compress(payload, compresslevel=3, mtime=0) if len(payload) >= 1024 else None
 
-        返回值第三项是可选的 gzip 副本：7.4 MB 的绑定脚本压缩后约 0.44 MB，
-        解码后与原字节完全相同，仅在客户端声明 Accept-Encoding: gzip 时使用。
-        """
+    def current_config():
+        directory = configuration or root
+        with config_lock:
+            info = (Path(directory) / 'config.json').stat()
+            return public_config_payload(directory, (info.st_ino, info.st_mtime_ns, info.st_size))
+
+    def prepare_config():
+        # Overlap parsing the public catalog with WebView2 startup. The actual
+        # request rechecks the file and retains normal validation/error handling.
         try:
-            status = (Path(directory) / 'config.json').stat()
-            stamp = (status.st_mtime_ns, status.st_size)
-        except OSError:
-            stamp = None
-        cached = config_cache['value']
-        if stamp is not None and cached is not None and cached[0] == stamp:
-            return cached[1], cached[2]
-        from update_protocol import load_config
-        bindings = load_config(directory)['bindings']
-        payload = ('\n'.join('window['+json.dumps(key)+']=JSON.parse('+json.dumps(json.dumps(value,ensure_ascii=True))+');' for key,value in bindings.items())).encode('utf-8')
-        compressed = None
-        if len(payload) >= 4096:
-            import gzip as gzip_module
-            compressed = gzip_module.compress(payload, 6)
-        if stamp is not None:
-            config_cache['value'] = (stamp, payload, compressed)
-        return payload, compressed
+            current_config()
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+
+    @lru_cache(maxsize=32)
+    def compressed_asset(payload):
+        return gzip.compress(payload, compresslevel=3, mtime=0)
+
+    def accepts_gzip(header):
+        for entry in header.lower().split(','):
+            name, _, options = entry.partition(';')
+            if name.strip() == 'gzip':
+                try:
+                    return not options or float(options.split('=',1)[-1]) > 0
+                except ValueError:
+                    return False
+        return False
 
     class ReadOnlyHandler(BaseHTTPRequestHandler):
+        # Reuse loopback connections for the scripts, styles and portraits.
+        # Close requests that could carry a body, including rejected writes.
+        protocol_version = "HTTP/1.1"
+        disable_nagle_algorithm = True
+        timeout = 15
+
+        def end_headers(self):
+            fields = getattr(self, 'headers', {})
+            if self.command != 'GET' or 'Content-Length' in fields or 'Transfer-Encoding' in fields:
+                self.send_header("Connection", "close")
+            super().end_headers()
+
         def handle_one_request(self):
             try: super().handle_one_request()
             except (ConnectionError, BrokenPipeError): pass
@@ -207,36 +244,44 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
                     else:self.send_error(404)
                 except (ValueError,OSError):self.inventory_json({'error':'视觉批次或图片读取失败'},400)
                 return
-            encoding = None
+            compressed = None
             if relative == 'public-config.js' and (root/'config.json').is_file():
-                payload, compressed = public_config_payload(configuration or root)
-                mime='application/javascript'
-                # WebView2 总是声明 Accept-Encoding: gzip；未声明的客户端（脚本/调试工具）仍拿原始字节。
-                if compressed is not None and 'gzip' in (self.headers.get('Accept-Encoding') or '').lower():
-                    payload = compressed
-                    encoding = 'gzip'
+                payload, compressed = current_config()
+                mime = 'application/javascript; charset=utf-8'
             elif relative == "local-data-version":
                 payload = json.dumps({"version": version()}).encode()
                 mime = "application/json"
             else:
-                source = source_for(relative)
+                source = root / (relative + '.gz') if relative in packed else source_for(relative)
                 if source is None or not source.is_file():
                     self.send_error(404)
                     return
                 payload = source.read_bytes()
+                if relative in packed:
+                    compressed = payload
                 if relative == 'index.html' and guide_required:
                     payload = payload.replace(b'<html', b'<html data-guide-required="true"', 1)
                 if relative=='index.html' and startup_warning:
                     import html
                     notice='<div class="inventory-status" data-tone="warning" role="status">'+html.escape(startup_warning)+'</div>'
                     payload=payload.decode('utf-8').replace('</header>','</header>'+notice,1).encode('utf-8')
-                mime = mimetypes.guess_type(relative)[0] or "application/octet-stream"
+                # Avoid the first Windows registry scan for the application's known formats.
+                ext = Path(relative).suffix.lower()
+                mime = "image/webp" if ext == ".webp" else (mimetypes.types_map.get(ext)
+                    or mimetypes.guess_type(relative)[0] or "application/octet-stream")
+            compressible = compressed is not None or len(payload) >= 1024 and relative.endswith(('.js', '.css'))
+            encoded = compressible and accepts_gzip(self.headers.get('Accept-Encoding', ''))
+            if encoded:
+                payload = compressed or compressed_asset(payload)
+            elif relative in packed:
+                payload = gzip.decompress(payload)
             self.send_response(200)
             self.send_header("Content-Type", mime + ("; charset=utf-8" if mime.startswith("text/") else ""))
             self.send_header("Cache-Control", "no-store")
-            if encoding:
-                self.send_header("Content-Encoding", encoding)
+            if compressible:
                 self.send_header("Vary", "Accept-Encoding")
+            if encoded:
+                self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
@@ -444,6 +489,8 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
 
 
     server = ThreadingHTTPServer(("127.0.0.1", port), ReadOnlyHandler)
+    if (root/'config.json').is_file():
+        server.prepare_config = prepare_config
     server.vision = vision
     server.inventory = inventory
     return server
@@ -458,7 +505,10 @@ def launch_window(title, mode, server, api=None, report=None, screenshot=None, s
             pass
     profile = APP_DATA / ("desktop-" + mode)
     profile.mkdir(parents=True, exist_ok=True)
+    if hasattr(server, 'prepare_config'):
+        threading.Thread(target=server.prepare_config, daemon=True).start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    import webview
     window = webview.create_window(title, "http://127.0.0.1:" + str(server.server_port) + "/index.html?desktop=" + mode,
                                   js_api=api, width=1380, height=900, min_size=(960, 680),
                                   background_color="#f7f7fa", text_select=True)

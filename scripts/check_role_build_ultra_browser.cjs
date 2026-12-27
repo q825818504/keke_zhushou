@@ -2,36 +2,15 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const {spawn} = require('node:child_process');
-const {chromium} = require('../desktop/node_modules/playwright');
 const root = path.resolve(__dirname, '..');
 const captures = path.join(root, 'artifacts', 'role-build-ultra');
 fs.mkdirSync(captures, {recursive:true});
 const profile = fs.mkdtempSync(path.join(root, 'build', 'ultra-test-'));
 const config = path.join(profile, 'inventory', 'Ultra', '123456789012.json');
 
-(async () => {
-  const server = spawn(path.join(root, '.venv-ocr/Scripts/python.exe'), ['scripts/ultra_browser_fixture.py'], {
-    cwd:root, windowsHide:true, env:{...process.env, PYTHONUTF8:'1', LOCALAPPDATA:profile, KEKE_ULTRA_TEST_DIR:profile}
-  });
-  let browser, page;
+require('./public_page.cjs').check(async({page,errors,url})=>{
   try {
-    const port = await new Promise((resolve, reject) => {
-      let output = '';
-      server.stdout.on('data', chunk => {
-        output += chunk;
-        if (output.includes('\n')) resolve(JSON.parse(output.split('\n')[0]).port);
-      });
-      server.on('error', reject);
-      server.stderr.on('data', chunk => process.stderr.write(chunk));
-      server.on('exit', code => reject(Error('Ultra test server exited ' + code)));
-    });
-    browser = await chromium.launch({channel:'chrome', headless:true});
-    page = await browser.newPage({viewport:{width:1380,height:900}});
-    page.setDefaultTimeout(8000);
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto('http://127.0.0.1:' + port);
+    await page.goto(url);
     await page.locator('#releaseNotesDialog button').click();
     const nav = page.locator('[data-user-route="role-build-ultra"]');
     const panel = page.locator('#userRoleBuildUltraRoute');
@@ -249,10 +228,9 @@ const config = path.join(profile, 'inventory', 'Ultra', '123456789012.json');
       await page.screenshot({path:path.join(captures,'failed.png')}).catch(()=>{});
     }
     throw error;
-  } finally {
-    if (browser) await browser.close();
-    server.kill();
-    if (server.exitCode === null && !server.signalCode) await new Promise(resolve=>server.once('exit',resolve));
-    fs.rmSync(profile, {recursive:true,force:true,maxRetries:3});
   }
-})().catch(error=>{console.error(error);process.exitCode=1;});
+},{fixture:'ultra_browser_fixture.py',timeout:8000,env:{LOCALAPPDATA:profile,KEKE_ULTRA_TEST_DIR:profile}})
+.finally(()=>{
+  if(path.dirname(fs.realpathSync(profile)) !== fs.realpathSync(path.join(root,'build')) || !path.basename(profile).startsWith('ultra-test-')) throw Error('Unexpected test profile');
+  fs.rmSync(profile,{recursive:true,force:true,maxRetries:3});
+});

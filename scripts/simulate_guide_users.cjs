@@ -1,9 +1,7 @@
 // Against either a packaged public/ folder or the current build. No game, no
 // genuine player profiles, and no model-generated "human satisfaction" scores.
 const { chromium } = require('../desktop/node_modules/playwright');
-const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { once } = require('node:events');
 const path = require('node:path');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
@@ -11,7 +9,10 @@ const tasks = require('./guide_tasks.cjs');
 const root = path.resolve(__dirname, '..');
 const source = path.resolve(process.argv[2] || 'build/desktop/public');
 const output = path.resolve(process.argv[3] || 'artifacts/user-guide/users.json');
-const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const hash = file => {
+  const data=fs.existsSync(file) ? fs.readFileSync(file) : require('node:zlib').gunzipSync(fs.readFileSync(file+'.gz'));
+  return createHash('sha256').update(data).digest('hex');
+};
 const key = hash(require.resolve('./guide_tasks.cjs'));
 const sessions = [
   ['按按钮', 1380, 900], ['点高亮框', 960, 680], ['用键盘', 1280, 720],
@@ -21,22 +22,7 @@ const sessions = [
 ];
 const optionalPosts = new Set(['/release/guide-complete','/release/acknowledge','/release/ready']);
 const normalize = value => value.normalize('NFKC').replace(/\s/g, '');
-const server = () => {
-  const fixture = spawn(path.join(root,'.venv-ocr/Scripts/python.exe'),['-B','-u','scripts/guide_session_server.py', source],
-    {cwd:root, windowsHide:true, env:{...process.env, PYTHONUTF8:'1'}});
-  fixture.stderr.pipe(process.stderr);
-  const ready = new Promise((resolve,reject)=>{
-    fixture.once('error',reject);
-    fixture.once('exit',code=>reject(Error('Server stopped: '+code)));
-    fixture.stdout.once('data',port=>resolve('http://127.0.0.1:'+Number(port)));
-  });
-  return { ready, async stop() {
-    if (fixture.exitCode!==null) return;
-    const done = once(fixture,'exit');
-    fixture.stdin.end('\n');
-    await done;
-  }};
-};
+const {start} = require('./public_page.cjs');
 
 // Only the displayed step and its immediate neighbour count. Do not count text
 // in the background, hidden chapters, or a glossary elsewhere as an answer.
@@ -91,7 +77,7 @@ async function session(browser, task) {
   const [behaviour,width,height]=sessions[profile];
   const result={id:task.id,question:task.question,query:task.query,chapter:task.chapter,behaviour,viewport:width+'×'+height,
     completed:false,reopened:false,replay:false,walks:0,quiz:0,interruptions:[],clipped:[],overlap:[],errors:[],unexpectedRequests:[]};
-  const local=server();
+  const local=start({fixture:'guide_session_server.py',source});
   const context=await browser.newContext({viewport:{width,height},locale:'zh-CN',reducedMotion:profile===2?'reduce':'no-preference'});
   const page=await context.newPage();
   page.setDefaultTimeout(15000);
@@ -281,7 +267,8 @@ async function main() {
       blocked:count(r=>r.errors.length),layoutProblems:count(r=>r.overlap.length||r.clipped.length),
       unsafe:count(r=>r.unexpectedRequests.length)};
     const files=['user_guide.js','user_guide.css','guide_preview.js','guide_lessons.js','desktop.css','guide-preview.html'];
-    const assets=Object.fromEntries(files.filter(f=>fs.existsSync(path.join(source,f))).map(f=>[f,hash(path.join(source,f))]));
+    const assets=Object.fromEntries(files.filter(f=>['','.gz'].some(ext=>fs.existsSync(path.join(source,f+ext))))
+      .map(f=>[f,hash(path.join(source,f))]));
     fs.writeFileSync(output,JSON.stringify({taskHash:key,testHash:hash(__filename),guideHash:assets['user_guide.js'],assets,summary,rows},null,2));
     console.log(JSON.stringify(summary));
     return summary;

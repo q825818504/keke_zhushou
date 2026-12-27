@@ -378,7 +378,11 @@ def safe_extract(archive, directory, config_only=False):
 
 
 def load_config(directory):
-    document = json.loads((Path(directory)/'config.json').read_text(encoding='utf-8'))
+    return parse_config((Path(directory)/'config.json').read_bytes())
+
+
+def parse_config(raw):
+    document = json.loads(raw.decode('utf-8'))
     bindings = document.get('bindings')
     if document.get('schema') != 1 or not isinstance(bindings, dict) or set(bindings)!=BINDINGS:
         raise ValueError('公共配置格式无效')

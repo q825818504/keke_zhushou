@@ -2,24 +2,16 @@
 window.KekeInventory = (() => {
   const labels = {equipment:'装备库存',characters:'角色养成',items:'全部物品与材料',team:'当前队伍',environment:'当前环境'};
   const modeLabels={mouse:'鼠标全量',gamepad:'手柄全量',new:'NEW增量',offline:'截图导入'};
-  const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const validUid=value=>/^\d{8,20}$/.test(value) && BigInt(value)<=18446744073709551615n;
+  const escape = escapeHtml;
   const stateTone=text=>/失败|错误|无法|冲突|\berror\b|\bexception\b/i.test(String(text||''))?'error':/读取中|处理中|连接中/.test(String(text||''))?'working':/尚未|未发现|缺少|部分/.test(String(text||''))?'warning':/已保存|成功|匹配|完整/.test(String(text||''))?'success':'info';
   let deletePending = null;
-  const updateNotice=(node,text)=>{node.dataset.tone=stateTone(text);node.innerHTML='<span class="inventory-status-icon" aria-hidden="true"></span>'+escape(text);};
+  const updateNotice=(node,text)=>statusNoticeText(node,text,stateTone);
   let selectedSource = 'auto', pendingAccount = null, noteDraft = null, uidDraft = null, ocrBatch = null;
   let viewedAccount = '', status = null, snapshot = {domains:{}}, active = 'equipment', equipmentFilter = '', page = 0, query = '', busy = false, timer = null, message = '';
   const panel = () => document.querySelector('#userInventoryRoute');
-  async function request(path, body) {
-    const options = {cache:'no-store'};
-    if (body) Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json','X-Keke-Inventory':status?.token || ''},body:JSON.stringify(body)});
-    const response = await fetch(path,options);
-    if (!response.ok) {
-      let result = {}; try { result = await response.json(); } catch {}
-      throw Error(result.error || '当前入口没有游戏同步服务，请使用新版Windows用户端');
-    }
-    return response.json();
-  }
+  const request=(path,body)=>localRequest(path,body,status?.token,{
+    noStore:true, failed:'当前入口没有游戏同步服务，请使用新版Windows用户端'
+  });
   const snapshotPath=(account,source)=>'/inventory/snapshot?account='+encodeURIComponent(account)+'&source='+encodeURIComponent(source);
   async function refresh(account,poll=false) {
     if(poll && panel()?.hidden)return;
@@ -69,6 +61,37 @@ window.KekeInventory = (() => {
   window.addEventListener('keke-account-changed',event=>{
     if(event.detail?.account){viewedAccount=event.detail.account;selectedSource='auto';deletePending=null;}
   });
+  const searchTexts = new WeakMap();
+  let indexedBatch, ocrIndexById;
+  function renderRecords(root) {
+    const domain = snapshot.inventory?.[active];
+    const term = query.toLowerCase();
+    const filtered = (domain?.records || []).filter(row => {
+      if (active === 'equipment' && equipmentFilter &&
+          (equipmentFilter === 'equipped' ? row.is_equipped !== true : row.category !== equipmentFilter)) return false;
+      if (!term) return true;
+      if (!row || typeof row !== 'object') return JSON.stringify(row).toLowerCase().includes(term);
+      if (!searchTexts.has(row)) searchTexts.set(row, JSON.stringify(row).toLowerCase());
+      return searchTexts.get(row).includes(term);
+    });
+    if (indexedBatch !== ocrBatch) {
+      indexedBatch = ocrBatch;
+      ocrIndexById = new Map();
+      ocrBatch?.records?.forEach((row,i) => {
+        if (!ocrIndexById.has(row.instance_id)) ocrIndexById.set(row.instance_id,i);
+      });
+    }
+    const pages = Math.max(1, Math.ceil(filtered.length / 50));
+    page = Math.min(page,pages-1);
+    root.querySelector('.inventory-results').innerHTML = `<div class="inventory-records">${filtered.slice(page*50,(page+1)*50).map((row,i) => {
+        const title = row.name || (row.character_id != null?'角色 '+row.character_id:row.definition_id != null?'物品 '+row.definition_id:'记录 '+(page*50+i+1));
+        const uid = row.instance_id || '';
+        const brief = typeof row.quantity==='number' ? '数量 '+row.quantity : typeof row.level==='number' ? 'Lv.'+row.level+(row.is_locked?' · 已锁定':'') : '';
+        const ocrIndex=active==='equipment' && ocrBatch && typeof row.instance_id==='string' ? (ocrIndexById.get(row.instance_id.slice(('ocr:'+ocrBatch.id+':').length)) ?? -1) : -1;
+        return `<details class="inventory-record"><summary><b>${escape(title)}</b><span>${escape(brief)} ${escape(uid)}</span></summary><pre>${escape(JSON.stringify(row,null,2))}</pre>${ocrIndex>=0?`<label>修正识别结果<textarea data-inventory-editor="${ocrIndex}" rows="8">${escape(JSON.stringify(ocrBatch.records[ocrIndex],null,2))}</textarea></label><button class="ghost-button" data-inventory="correct" data-index="${ocrIndex}" ${status?.vision_job?.running?'disabled':''}>保存修正</button>`:''}</details>`;
+      }).join('') || '<div class="inventory-empty">'+(domain?'没有匹配记录':'此类别还没有成功同步的数据。')+'</div>'}</div>
+      <div class="inventory-pagination"><button class="ghost-button" data-inventory="previous" ${page===0?'disabled':''}>上一页</button><span>${page+1} / ${pages} · ${filtered.length} 条</span><button class="ghost-button" data-inventory="next" ${page+1>=pages?'disabled':''}>下一页</button></div>`;
+  }
   function paint() {
     const root = panel(); if (!root) return;
     // Do not disturb a settings edit while an inactive job is being inspected.
@@ -90,8 +113,6 @@ window.KekeInventory = (() => {
     ];
     const detailTitle = active==='equipment' ? summaries.find(item=>item.filter===equipmentFilter && item.kind==='equipment').label.replace('数量','').replace('总数','明细') : labels[active];
     const domain = snapshot.inventory?.[active];
-    const filtered = (active==='characters' ? characterRows : domain?.records || []).filter(row => active!=='equipment' || !equipmentFilter || (equipmentFilter==='equipped' ? row.is_equipped===true : row.category===equipmentFilter)).filter(row => !query || JSON.stringify(row).toLowerCase().includes(query.toLowerCase()));
-    const pages = Math.max(1, Math.ceil(filtered.length / 50)); page = Math.min(page,pages-1);
     root.innerHTML = `<div class="inventory-heading"><div><h1>背包数据</h1><p>查看背包总量、驱动块、卡带、装备占用和已同步角色。</p></div><button class="ghost-button" data-inventory="export" ${Object.keys(snapshot.inventory || {}).length ? '' : 'disabled'}>导出账号数据</button></div>
       <section class="inventory-connect"><h2>已保存的背包</h2>
       <div class="inventory-settings inventory-source-controls"><label>已保存的数据<select id="inventorySource">${[{id:'auto',label:'自动选择 · 优先原生库存'},...(snapshot.sources || [])].map(source=>`<option value="${escape(source.id)}">${escape(source.id.startsWith('ocr:')?'OCR · '+(modeLabels[source.mode] || source.label.replace('OCR · ','')):source.label)}${source.saved_at?' · '+escape(new Date(source.saved_at).toLocaleString()):''}${source.id!=='auto'?(source.complete?' · 列表完整':' · 部分观测'):''}</option>`).join('')}</select></label><button class="ghost-button" data-inventory="delete" ${!snapshot.sources?.some(item=>item.id===snapshot.selected_source) || running || status?.vision_job?.running ? 'disabled' : ''}>${deletePending===snapshot.selected_source?'确认删除（含该来源保存文件）':'删除选中数据'}</button></div>
@@ -112,15 +133,9 @@ window.KekeInventory = (() => {
       <details class="inventory-other-data"><summary>其他同步数据</summary><div class="inventory-actions">${['items','team','environment'].map(kind=>`<button class="ghost-button" data-inventory-kind="${kind}">${labels[kind]}</button>`).join('')}</div></details>
       <section class="inventory-browser"><div class="inventory-browser-head"><h2>${detailTitle}</h2><label>搜索字段 <input id="inventorySearch" type="search" value="${escape(query)}" placeholder="名称、ID、属性…"></label></div>
       ${domain?`<p class="inventory-hint">来源：${escape(domain.source.adapter)}${domain.coverage.collection_complete!==true?' · 当前仅为已识别部分':''} · ${domain.coverage.account_complete===true?'来源声明完整':'账号整体覆盖未知'} · ${escape(domain.coverage.scope)}。展开记录可查看全部字段。</p>`:''}
-      <div class="inventory-records">${filtered.slice(page*50,(page+1)*50).map((row,i) => {
-        const title = row.name || (row.character_id != null?'角色 '+row.character_id:row.definition_id != null?'物品 '+row.definition_id:'记录 '+(page*50+i+1));
-        const uid = row.instance_id || '';
-        const brief = typeof row.quantity==='number' ? '数量 '+row.quantity : typeof row.level==='number' ? 'Lv.'+row.level+(row.is_locked?' · 已锁定':'') : '';
-        const ocrIndex=active==='equipment' && ocrBatch && typeof row.instance_id==='string' ? ocrBatch.records.findIndex(item=>item.instance_id===row.instance_id.slice(('ocr:'+ocrBatch.id+':').length)) : -1;
-        return `<details class="inventory-record"><summary><b>${escape(title)}</b><span>${escape(brief)} ${escape(uid)}</span></summary><pre>${escape(JSON.stringify(row,null,2))}</pre>${ocrIndex>=0?`<label>修正识别结果<textarea data-inventory-editor="${ocrIndex}" rows="8">${escape(JSON.stringify(ocrBatch.records[ocrIndex],null,2))}</textarea></label><button class="ghost-button" data-inventory="correct" data-index="${ocrIndex}" ${status?.vision_job?.running?'disabled':''}>保存修正</button>`:''}</details>`;
-      }).join('') || '<div class="inventory-empty">'+(domain?'没有匹配记录':'此类别还没有成功同步的数据。')+'</div>'}</div>
-      <div class="inventory-pagination"><button class="ghost-button" data-inventory="previous" ${page===0?'disabled':''}>上一页</button><span>${page+1} / ${pages} · ${filtered.length} 条</span><button class="ghost-button" data-inventory="next" ${page+1>=pages?'disabled':''}>下一页</button></div>
+      <div class="inventory-results"></div>
       ${domain?'<details class="inventory-metadata"><summary>快照范围与字段诊断（角色记录按历次已观测字段累计）</summary><pre>'+escape(JSON.stringify({source:domain.source,coverage:domain.coverage},null,2))+'</pre></details>':''}</section>`;
+    renderRecords(root);
     root.onclick = async event => {
       const accountButton = event.target.closest('[data-account-action]');
       if (accountButton) {
@@ -201,7 +216,7 @@ window.KekeInventory = (() => {
         finally{button.disabled=false;}
         return;
       }
-      if (action==='previous' || action==='next') { page+=action==='next'?1:-1; paint(); return; }
+      if (action==='previous' || action==='next') { page+=action==='next'?1:-1; renderRecords(root); return; }
       const selectedAccount = root.querySelector('#inventoryAccountSelect')?.value || account;
       if (action==='load') { deletePending=null; selectedSource='auto'; await refresh(selectedAccount); return; }
       if (action==='read' || action==='diagnostics') {
@@ -239,7 +254,7 @@ window.KekeInventory = (() => {
     root.querySelector('#inventorySource').value=selectedSource;
     root.querySelector('#inventorySource').onchange=async event=>{deletePending=null;selectedSource=event.target.value;page=0;await refresh(account);};
     root.querySelector('#inventorySearch').oninput = event => {
-      const position=event.target.selectionStart; query=event.target.value; page=0; paint(); const input=root.querySelector('#inventorySearch'); input.focus(); input.setSelectionRange(position,position);
+      query=event.target.value; page=0; renderRecords(root);
     };
   }
   function render() { paint(); refresh(); }

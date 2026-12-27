@@ -42,11 +42,12 @@
       const own=item.owner!=null&&String(item.owner)===String(characterId);
       return (own||item.owner==null||!protectedRoles.has(String(item.owner)))&&(!excludeOthers||item.owner==null||own);
     });
+    const batch=scorer.forCassette?.(cassette);
     let tape=null,tapeScore=-1,tapeIsOwn=false,skipped=0;
     for(const item of available){
       if(item.category!=='tape'||catalogIdForTape(item,catalogItems)!==String(cassette.id))continue;
       if(!(item.main_stats||item.main_attributes)?.length||!(item.sub_stats||item.sub_attributes)?.length){skipped++;continue;}
-      const value=scorer.scoreItem(item,cassette,recommendedTape).score;
+      const value=(batch ? batch.scoreItem(item,recommendedTape) : scorer.scoreItem(item,cassette,recommendedTape)).score;
       const isOwn=item.owner!=null&&String(item.owner)===String(characterId);
       if(!tape||value>tapeScore||value===tapeScore&&Number(isOwn)>Number(tapeIsOwn)||value===tapeScore&&isOwn===tapeIsOwn&&String(item.id).localeCompare(String(tape.id))<0){
         tape=item;tapeScore=value;tapeIsOwn=isOwn;
@@ -59,7 +60,7 @@
     for(const item of available){
       if(item.category!=='drive')continue;
       const shape=shapes.get(shapeKey(item.cells||[])),catalog=(driverCatalog?.items||[]).find(row=>row.id===shape?.id);
-      const result=shape&&scorer.scoreDrive(item,cassette,catalog);
+      const result=shape&&(batch ? batch.scoreDrive(item,catalog) : scorer.scoreDrive(item,cassette,catalog));
       if(!result||item.id==null){skipped++;continue;}
       // Keep equipped pieces ahead of transfers when their scores are tied.
       const own=item.owner!=null&&String(item.owner)===String(characterId),uid=`${own?'0':'1'}:${String(item.id)}`;

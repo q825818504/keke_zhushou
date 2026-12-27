@@ -1,22 +1,11 @@
-const {chromium}=require('../desktop/node_modules/playwright');
-const {spawn}=require('node:child_process');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..');
-(async()=>{
- const server=spawn(path.join(root,'.venv-ocr/Scripts/python.exe'),[path.join(root,'scripts/check_inventory_browser_server.py')],{cwd:root,windowsHide:true});
- let browser,page;
- try {
-  const port=await new Promise((resolve,reject)=>{let text='';server.stdout.on('data',part=>{text+=part.toString();if(text.includes('\n'))try{resolve(JSON.parse(text.split('\n')[0]).port)}catch(e){reject(e)}});server.stderr.on('data',part=>process.stderr.write(part));server.on('exit',code=>reject(Error('Fixture exited '+code)));});
-  browser=await chromium.launch({channel:'chrome',headless:true});
-  page=await browser.newPage({viewport:{width:1380,height:900}});const errors=[];
-  page.on('pageerror',error=>errors.push(error.message));
+
+require('./public_page.cjs').check(async({page,errors,open})=>{
+  try {
   await page.addInitScript(()=>{const original=window.fetch;window.__inventoryRequests=[];window.fetch=(url,options)=>{if(String(url).startsWith('/inventory/'))window.__inventoryRequests.push({url:String(url),body:options?.body});return original(url,options);};});
-  await page.goto('http://127.0.0.1:'+port);await page.locator('.desktop-sidebar nav svg').first().waitFor();
-  if(await page.evaluate(async()=> (await (await fetch('/release/status')).json()).show)) {
-    await page.locator('#releaseNotesDialog').waitFor({state:'visible'});
-    await page.locator('#releaseNotesDialog button').click();await page.locator('#releaseNotesDialog').waitFor({state:'hidden'});
-  }
+  await open();
   await page.locator('[data-user-route="inventory"]').click();
   await page.waitForFunction(()=>document.querySelector('#userInventoryRoute').textContent.includes('65'));
   assert.equal(await page.locator('#userInventoryRoute .inventory-summary').count(),5);
@@ -175,5 +164,5 @@ const root=path.resolve(__dirname,'..');
   assert.equal(await page.locator('#userRoleBuildPlusRoute .rb-account').textContent().then(text=>text.includes('UID 987654321098')),false);
   assert.deepEqual(errors,[]);
   console.log('Backpack / native collection UI passed: desktop sidebar, five backpack counters and classification filters, other data, pagination, search, escaped raw fields, export, account isolation, failed-start retention and reload.');
-  } catch(error) {if(page)console.log('fixture-debug',await page.evaluate(()=>({requests:window.__inventoryRequests?.slice(-15),account:document.querySelector('#inventoryAccountSelect')?.value,status:document.querySelector('#userInventoryRoute [role="status"]')?.textContent})));throw error;} finally {if(browser)await browser.close();server.kill();}
-})().catch(e=>{console.error(e);process.exitCode=1});
+  } catch(error) {if(page)console.log('fixture-debug',await page.evaluate(()=>({requests:window.__inventoryRequests?.slice(-15),account:document.querySelector('#inventoryAccountSelect')?.value,status:document.querySelector('#userInventoryRoute [role="status"]')?.textContent})));throw error;}
+});

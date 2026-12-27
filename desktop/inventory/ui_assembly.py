@@ -12,10 +12,6 @@ import uuid
 
 from inventory.accounts import validate_uid
 from vision.upstream.domain.drive_layout import SHAPE_FOOTPRINTS, matrix_groups_in_scan_order
-from vision.upstream.features.drive_assembly.assembly_session import execute_selected_role_from_current_game_page
-from vision.upstream.features.drive_assembly.executor import AssemblyExecutionStopped
-from vision.upstream.features.drive_assembly.input_backends import PyAutoGuiMouseBackend
-from vision.upstream.integrations.operation_guard import bind_execution_guard
 from vision.upstream.services.sqlite_allocation_inventory import legacy_shape_id
 
 
@@ -256,7 +252,13 @@ class UIAssemblyService:
 
     def _run(self, run_id, state, role_name, role_alias):
         backend = None
+        cancelled = (KeyboardInterrupt,)
         try:
+            # Status polling must not initialize image and desktop input runtimes.
+            from vision.upstream.features.drive_assembly.input_backends import AssemblyExecutionStopped, PyAutoGuiMouseBackend
+            from vision.upstream.features.drive_assembly.assembly_session import execute_selected_role_from_current_game_page
+            from vision.upstream.integrations.operation_guard import bind_execution_guard
+            cancelled += (AssemblyExecutionStopped,)
             base = self.inventory.directory / "ui-assembly"
             template_root = base / "templates"
             record_root = base / "runs"
@@ -344,7 +346,7 @@ class UIAssemblyService:
                 message = "游戏内逐步装配完成并通过盘面画面复核"
                 if report.repair_attempts:message+=f"（复检补装 {len(report.repair_attempts)} 轮）"
             self._finish(run_id, message, result=result, error=None)
-        except (AssemblyExecutionStopped, KeyboardInterrupt) as error:
+        except cancelled as error:
             self._finish(run_id, "已停止后续游戏输入", result=None, error=str(error) or "已取消")
         except Exception as error:
             self._finish(run_id, str(error)[:300], result=None, error=str(error)[:1000])

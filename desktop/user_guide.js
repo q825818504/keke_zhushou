@@ -418,13 +418,18 @@ window.KekeUserGuide = (() => {
         const bounds=scroller.getBoundingClientRect();
         const first=Math.max(24,bounds.top+6), end=Math.min(h-24,bounds.bottom-6)-r.height;
         const desired=beside ? clamp(r.top,first,end) : (r.top>h/2 ? end : first);
-        const shortage=Math.max(r.top,h-r.bottom)<ch+gap+edge+5;
-        if(r.top<18 || r.bottom>h-18 || (!beside && shortage)) {
+        const room=rect=>Math.max(rect.top,h-rect.bottom);
+        const required=ch+gap+edge+5;
+        if(r.top<18 || r.bottom>h-18 || (!beside && room(r)<required)) {
           scroller.scrollTop+=r.top-desired;
           r=target.getBoundingClientRect();
-          if(!beside && Math.max(r.top,h-r.bottom)<ch+gap+edge+5) {
+          if(!beside && room(r)<required) {
+            // A scroll boundary can leave less room on the opposite side.
+            const previous=scroller.scrollTop;
             scroller.scrollTop+=r.top-(desired===first?end:first);
-            r=target.getBoundingClientRect();
+            const other=target.getBoundingClientRect();
+            if(room(other)<room(r)) scroller.scrollTop=previous;
+            else r=other;
           }
         }
       }

@@ -2,8 +2,7 @@
 from datetime import datetime, timezone
 import hashlib
 import json
-import os
-import secrets
+from .contract import write_snapshot
 from .equipment_assembly import resolve_request, STATE_FIELDS
 
 
@@ -87,13 +86,7 @@ def save(directory, account, state, selection, character_id, core, modules, excl
     plans[str(character_id)] = record
     path = path_for(directory, account)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix('.'+secrets.token_hex(8)+'.tmp')
-    try:
-        temporary.write_text(json.dumps({'schema': 1, 'account': account, 'account_uid': account_uid,
-                                         'plans': plans}, ensure_ascii=False), encoding='utf-8')
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    write_snapshot(path, {'schema': 1, 'account': account, 'account_uid': account_uid, 'plans': plans}, plan=True)
     return resolve(record, state, selection)
 
 
@@ -119,10 +112,5 @@ def delete(directory, account, character_id):
         path.unlink(missing_ok=True)
         return {'deleted': True, 'character_id': character_id, 'remaining': 0}
     payload['plans'] = plans
-    temporary = path.with_suffix('.' + secrets.token_hex(8) + '.tmp')
-    try:
-        temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    write_snapshot(path, payload, plan=True)
     return {'deleted': True, 'character_id': character_id, 'remaining': len(plans)}

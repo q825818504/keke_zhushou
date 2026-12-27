@@ -1,49 +1,20 @@
 /* Offline DLL/OCR role-build regression with synthetic inventory data. */
-const { chromium } = require('../desktop/node_modules/playwright');
-const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 
 const root = path.resolve(__dirname, '..');
-const python = path.join(root, '.venv-ocr', 'Scripts', 'python.exe');
-const fixture = path.join(root, 'scripts', 'check_inventory_browser_server.py');
 const standardSource = fs.readFileSync(path.join(root, 'role_build_standard.js'), 'utf8');
 for (const forbidden of ['KekeVision', '/inventory/equipment/', 'NativeAssemblyPlanner', 'native_read', 'KekeNativeReader']) {
   assert(!standardSource.includes(forbidden), `Standard role build must not reference ${forbidden}`);
 }
 
-(async () => {
-  const server = spawn(python, [fixture], { cwd: root, windowsHide: true });
-  let browser;
-  try {
-    const port = await new Promise((resolve, reject) => {
-      let output = '';
-      server.stdout.on('data', data => {
-        output += data.toString();
-        if (output.includes('\n')) {
-          try { resolve(JSON.parse(output.split('\n')[0]).port); } catch (error) { reject(error); }
-        }
-      });
-      server.stderr.on('data', data => process.stderr.write(data));
-      server.on('exit', code => reject(Error(`Fixture server exited ${code}`)));
-    });
-
-    browser = await chromium.launch({ channel: 'chrome', headless: true });
-    const page = await browser.newPage({ viewport: { width: 1380, height: 900 } });
-    const pageErrors = [];
+require('./public_page.cjs').check(async({page,errors:pageErrors,open})=>{
     const inventoryRequests = [];
-    page.on('pageerror', error => pageErrors.push(error.message));
     page.on('request', request => {
       if (request.url().includes('/inventory/')) inventoryRequests.push(request.url());
     });
-    await page.goto(`http://127.0.0.1:${port}`);
-    if (await page.evaluate(async () => (await (await fetch('/release/status')).json()).show)) {
-      const releaseDialog = page.locator('#releaseNotesDialog');
-      await releaseDialog.waitFor({ state: 'visible' });
-      await releaseDialog.locator('button').first().click();
-      await releaseDialog.waitFor({ state: 'hidden' });
-    }
+  await open();
     await page.locator('[data-user-route="role-build"]').click();
     await page.locator('[data-source-select]').waitFor();
     await page.locator('[data-account-select] option[value="OCR账号"]').waitFor({state:'attached'});
@@ -66,6 +37,12 @@ for (const forbidden of ['KekeVision', '/inventory/equipment/', 'NativeAssemblyP
     assert(roleIds.length >= 20, `Expected encyclopedia roster; found ${roleIds.length}`);
     assert(!roleIds.includes('tajiduo'));
     assert(!(await page.locator('.rb-roster').innerText()).includes('塔吉多'));
+    const searchField=await page.locator('[data-role-search]').elementHandle();
+    await searchField.fill('真红');
+    assert(await searchField.evaluate(el=>el.isConnected && el===document.activeElement));
+    assert.equal(await page.locator('[data-cassette-score-role]').count(),1);
+    await searchField.fill('');
+    assert.equal(await page.locator('[data-cassette-score-role]').count(),roleIds.length);
     await page.locator('[data-account-select]').selectOption('默认账号');
     await page.locator('[data-source-select] option[value="native"]').waitFor({state:'attached'});
     const nativeSources=await page.locator('[data-source-select] option').allTextContents();
@@ -115,6 +92,18 @@ for (const forbidden of ['KekeVision', '/inventory/equipment/', 'NativeAssemblyP
     await page.locator('[data-source-select]').selectOption(`ocr:${'1'.repeat(24)}`);
     await page.waitForFunction(()=>document.querySelector('.rb-source')?.textContent.includes('1 件装备'));
     await page.locator('[data-build-calculate]').click();
+    // An already queued message or error from a stopped worker must never
+    // replace the proposal or terminate a later calculation for the same role.
+    await page.evaluate(()=>window.__stopped=window.__offlineWorker);
+    await page.locator('[data-build-stop]').click();
+    await page.locator('[data-build-calculate]').click();
+    await page.evaluate(()=>{
+      if (window.__offlineWorker===window.__stopped) throw Error("worker did not restart");
+      window.__stopped.onmessage({data:{error:"old result"}});
+      window.__stopped.onerror();
+    });
+    assert(await page.locator('[data-build-stop]').isVisible());
+    assert.doesNotMatch(await page.locator('#userRoleBuildRoute').innerText(),/old result|计算线程无法运行/);
     const ocr=await page.evaluate(()=>window.__offlineSnapshot.items[0]);
     assert.equal(ocr.main_stats[0].value,.375);
     assert.equal(ocr.sub_stats.find(row=>row.name==='暴击伤害%').value,.2);
@@ -152,11 +141,4 @@ for (const forbidden of ['KekeVision', '/inventory/equipment/', 'NativeAssemblyP
     await checkSinglePriority(page.locator('#userRoleBuildPlusRoute'));
     assert.deepEqual(pageErrors, []);
     console.log(`Offline DLL/OCR role-build passed: optional UID, timestamp selection, native attributes/owner projection, ${roleIds.length} roles, no DLL read/equipment API, PLUS retained.`);
-  } finally {
-    if (browser) await browser.close();
-    server.kill();
-  }
-})().catch(error => {
-  console.error(error);
-  process.exitCode = 1;
 });

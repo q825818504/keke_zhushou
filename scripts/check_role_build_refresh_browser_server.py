@@ -1,5 +1,6 @@
 """Browser fixture for role-build refresh after one-key auto equipment."""
 from pathlib import Path
+import os
 from copy import deepcopy
 import json
 import secrets
@@ -87,7 +88,7 @@ def fixture_status():
     return value
 inventory.status = fixture_status
 
-server = public_server(root / 'build/desktop/public', 0, inventory=inventory, vision=vision)
+server = public_server(Path(os.environ.get('KEKE_TEST_PUBLIC_ROOT', root / 'build/desktop/public')), 0, inventory=inventory, vision=vision)
 print(json.dumps({'port': server.server_port}), flush=True)
 try:
     server.serve_forever()

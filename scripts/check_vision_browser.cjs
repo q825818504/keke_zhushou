@@ -1,16 +1,9 @@
-const {chromium}=require('../desktop/node_modules/playwright');
-const {spawn}=require('node:child_process');const path=require('node:path');const assert=require('node:assert/strict');
+const path=require('node:path');const assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..');
-(async()=>{
- const server=spawn(path.join(root,'.venv-ocr/Scripts/python.exe'),['scripts/check_vision_browser_server.py'],{cwd:root,windowsHide:true});let browser,page;
- try{
-  const port=await new Promise((resolve,reject)=>{let text='';server.stdout.on('data',p=>{text+=p;if(text.includes('\n'))try{resolve(JSON.parse(text.split('\n')[0]).port)}catch(e){reject(e)}});server.stderr.on('data',p=>process.stderr.write(p));server.on('exit',c=>reject(Error('fixture exited '+c)))});
-  browser=await chromium.launch({channel:'chrome',headless:true});page=await browser.newPage({viewport:{width:1380,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('http://127.0.0.1:'+port);await page.locator('.desktop-sidebar nav svg').first().waitFor();
-  if(await page.evaluate(async()=> (await (await fetch('/release/status')).json()).show)) {
-    await page.locator('#releaseNotesDialog').waitFor({state:'visible'});
-    await page.locator('#releaseNotesDialog button').click();await page.locator('#releaseNotesDialog').waitFor({state:'hidden'});
-  }
+
+require('./public_page.cjs').check(async({page,errors,open})=>{
+  try {
+  await open();
   await page.locator('[data-user-route="vision"]').click();
   await page.locator('#nativeRiskDialog').waitFor({state:'visible'});
   await page.locator('#nativeRiskDialog button').click();
@@ -78,5 +71,5 @@ const root=path.resolve(__dirname,'..');
   await page.waitForFunction(()=>document.querySelector('#userVisionRoute').textContent.includes('已识别 1 件'));
   await page.screenshot({path:path.join(root,'build/vision-ui-qa.png'),fullPage:true});assert.deepEqual(errors,[]);
   console.log('Vision UI passed: method switching, OCR controls outside backpack, screenshot upload, history/account isolation, image evidence, escaped text, backpack correction and export.');
- }catch(error){if(page)console.log('vision-debug',await page.evaluate(async()=>({text:document.querySelector('#userVisionRoute')?.textContent,mode:document.querySelector('#visionMode')?.value,status:await (await fetch('/vision/status')).json()})));throw error;}finally{if(browser)await browser.close();server.kill();}
-})().catch(e=>{console.error(e);process.exitCode=1});
+  }catch(error){if(page)console.log('vision-debug',await page.evaluate(async()=>({text:document.querySelector('#userVisionRoute')?.textContent,mode:document.querySelector('#visionMode')?.value,status:await (await fetch('/vision/status')).json()})));throw error;}
+}, {fixture:"check_vision_browser_server.py"});

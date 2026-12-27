@@ -51,7 +51,6 @@ window.KekeCassetteScoring = (() => {
     if (compact.includes("通用伤害增强") || compact.includes("全伤害增强") || compact.includes("全伤害加成")) return "通用伤害增强";
     if (compact.includes("元素伤害加成")) return "元素伤害加成";
     return compact
-      .replace(/百分比/g, "百分比")
       .replace(/[（()）]/g, "")
       .replace(/[%％]/g, "");
   }
@@ -125,12 +124,45 @@ window.KekeCassetteScoring = (() => {
 
   // Only the bonus for k hits is compared to the best k legal priorities. Adding
   // a P1 outside the item cannot change that benchmark or any existing base points.
-  function scoreSubStats(stats, priorities, legal, maxPoints, multiplier) {
-    const levels = [...priorities]
-      .filter(([name]) => legal.has(name))
-      .map(([, level]) => level)
-      .sort((a,b) => b-a);
-    if (!levels.length) return null;
+  function bonusTable(priorities, legal) {
+    const best = [0];
+    const levels = [...priorities].filter(([name]) => legal.has(name)).map(([,level]) => level).sort((a,b) => b-a);
+    for (const level of levels) best.push(best[best.length-1] + level);
+    return {priorities, legal, best};
+  }
+
+  // A batch belongs to one synchronous solve. Never reuse the priority maps
+  // across an edit, another snapshot or an Ultra draft.
+  function forCassette(cassette) {
+    const main = recommendationMap(cassette, "main");
+    const sub = recommendationMap(cassette, "sub");
+    const tapes = new Map(), drives = new Map();
+    return {
+      scoreItem(item, catalog) {
+        if (!tapes.has(catalog)) tapes.set(catalog, bonusTable(sub, legalSubAffixes(cassette,catalog,sub)));
+        return scoreTape(item, cassette, catalog, main, tapes.get(catalog));
+      },
+      scoreDrive(item, catalog) {
+        const stats = item?.sub_stats || item?.sub_attributes;
+        if (!sub.size || !Array.isArray(stats) || !stats.length) return null;
+        if (!drives.has(catalog)) {
+          const pool = Object.values(catalog?.qualities || {}).find(row => row.random_stats?.length)?.random_stats;
+          drives.set(catalog, pool?.length ? bonusTable(sub, new Set(pool.map(canonicalAffix))) : null);
+        }
+        const table = drives.get(catalog);
+        if (!table) return null;
+        const tier = qualityTier(item), multiplier = QUALITY_MULTIPLIERS[tier];
+        const subs = scoreSubStats(stats, table, 100, multiplier);
+        if (!subs) return null;
+        const baseScore = subs.rawPoints;
+        return {quality:tier, qualityMultiplier:multiplier, baseScore, score:baseScore * multiplier,
+          attributes:subs.attributes, subBreakdown:subs.breakdown};
+      }
+    };
+  }
+
+  function scoreSubStats(stats, {priorities, legal, best}, maxPoints, multiplier) {
+    if (best.length === 1) return null;
     const seen = new Set();
     let hitCount = 0, prioritySum = 0;
     const attributes = (Array.isArray(stats) ? stats : []).slice(0, SUB_SLOT_COUNT).map(stat => {
@@ -145,7 +177,7 @@ window.KekeCassetteScoring = (() => {
       }
       return { ...row, valid };
     });
-    const bestSum = levels.slice(0, hitCount).reduce((sum, level) => sum + level, 0);
+    const bestSum = best[hitCount];
     const perSlot = maxPoints / SUB_SLOT_COUNT;
     const base = perSlot * SUB_BASE_SHARE * seen.size;
     const bonus = hitCount ? perSlot * (1 - SUB_BASE_SHARE) * hitCount * prioritySum / bestSum : 0;
@@ -156,17 +188,14 @@ window.KekeCassetteScoring = (() => {
     };
   }
 
-  function scoreItem(item, cassette, catalogCassette) {
-    const mainPriorities = recommendationMap(cassette, "main");
-    const subPriorities = recommendationMap(cassette, "sub");
+  function scoreTape(item, cassette, catalogCassette, mainPriorities, table) {
     const mainAttribute = (item?.main_stats || item?.main_attributes || [])[0] || null;
     const main = attributePriority(mainAttribute, mainPriorities);
     const knownMain = main.priority > 0 || AFFIX_OPTIONS.main.includes(main.name)
       || poolItems(catalogCassette?.main_affix_pool || cassette?.main_affix_pool).some(entry => expandPoolAffix(entry).includes(main.name));
     const mainWeight = mainPriorities.size && knownMain ? weightForPriority(main.priority) : 0;
     const tier = qualityTier(item), multiplier = QUALITY_MULTIPLIERS[tier];
-    const subs = scoreSubStats(item?.sub_stats || item?.sub_attributes || [], subPriorities,
-      legalSubAffixes(cassette, catalogCassette, subPriorities), SUB_POINTS, multiplier);
+    const subs = scoreSubStats(item?.sub_stats || item?.sub_attributes || [], table, SUB_POINTS, multiplier);
     const baseMainPoints = MAIN_POINTS * mainWeight;
     const baseSubPoints = subs?.rawPoints ?? 0;
     const mainPoints = baseMainPoints * multiplier;
@@ -193,18 +222,12 @@ window.KekeCassetteScoring = (() => {
     return b.score - a.score || b.mainPoints - a.mainPoints || b.subPoints - a.subPoints;
   }
 
-  // Attribute identity, not random-roll size or enhancement level, determines fit.
-  function scoreDrive(item, cassette, catalogDrive) {
-    const priorities = recommendationMap(cassette, "sub");
-    const pool = Object.values(catalogDrive?.qualities || {}).find(row => row.random_stats?.length)?.random_stats;
-    const stats = item?.sub_stats || item?.sub_attributes;
-    if (!priorities.size || !pool?.length || !Array.isArray(stats) || !stats.length) return null;
-    const tier = qualityTier(item), multiplier = QUALITY_MULTIPLIERS[tier];
-    const subs = scoreSubStats(stats, priorities, new Set(pool.map(canonicalAffix)), 100, multiplier);
-    if (!subs) return null;
-    const baseScore = subs.rawPoints;
-    return { quality: tier, qualityMultiplier: multiplier, baseScore, score: baseScore * multiplier,
-      attributes: subs.attributes, subBreakdown: subs.breakdown };
+  function scoreItem(item, cassette, catalog) {
+    return forCassette(cassette).scoreItem(item, catalog);
+  }
+
+  function scoreDrive(item, cassette, catalog) {
+    return forCassette(cassette).scoreDrive(item, catalog);
   }
 
   function grade(value) {
@@ -230,9 +253,10 @@ window.KekeCassetteScoring = (() => {
   }
 
   function rank(items, cassette, catalogCassette) {
+    const batch = forCassette(cassette);
     const scored = (Array.isArray(items) ? items : [])
       .filter(item => item?.category === "tape")
-      .map((item, index) => ({ ...scoreItem(item, cassette, catalogCassette), index }));
+      .map((item, index) => ({ ...batch.scoreItem(item, catalogCassette), index }));
     const hasRecommendedMain = scored.some(entry => entry.mainEligible);
     const primary = scored.filter(entry => hasRecommendedMain ? entry.mainEligible : true).sort(byScore);
     const fallback = hasRecommendedMain ? scored.filter(entry => !entry.mainEligible).sort(byScore) : [];
@@ -252,6 +276,7 @@ window.KekeCassetteScoring = (() => {
     weightForPriority,
     qualityTier,
     qualityMultiplier,
+    forCassette,
     scoreItem,
     scoreDrive,
     scoreLoadout,

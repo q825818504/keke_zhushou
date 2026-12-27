@@ -30,8 +30,8 @@
   function pieceCells(piece) {
     return (byId.get(piece.shape_id)?.cells || []).map(([r,c]) => ({row:piece.row+r,column:piece.column+c}));
   }
-  function validate(terminal,plan) {
-    const b = board(terminal);
+  function validate(terminal,plan) { return validateBoard(board(terminal), plan); }
+  function validateBoard(b,plan) {
     if (!b || !plan || plan.version !== 1 || ![0,2,3,4].includes(plan.preferred_model) || !Array.isArray(plan.pieces) || plan.pieces.length > b.cells.length/2) return {valid:false,error:'摆法数据无效'};
     const used = new Set(), ids = new Set();
     for (const piece of plan.pieces) {
@@ -51,24 +51,13 @@
     const b = board(terminal);
     if (!b) return null;
     const seed = {version:1,preferred_model:preferred,pieces:fixed};
-    if (!validate(terminal,seed).valid) return null;
+    if (!validateBoard(b,seed).valid) return null;
     const needs=required.flatMap(r=>Array.from({length:r.count},()=>r.shape_id));
     if(needs.length>4 || needs.some(id=>!byId.has(id))) return null;
     const key = JSON.stringify([b.cells,preferred,fixed,needs]);
     if (cache.has(key)) return JSON.parse(cache.get(key));
-    const indices = new Map(b.cells.map((s,i)=>[`${s.row}:${s.column}`,i]));
-    const placements = b.cells.map(()=>[]), seen = new Set();
-    for (const shape of definitions) for (const slot of b.cells) for (const [dr,dc] of shape.cells) {
-      const row = slot.row-dr, column = slot.column-dc;
-      const ids = shape.cells.map(([r,c])=>indices.get(`${row+r}:${column+c}`));
-      if (ids.some(i=>i === undefined)) continue;
-      const mask = ids.reduce((m,i)=>m | (1<<i),0);
-      const identity = `${shape.id}:${mask}`;
-      if (seen.has(identity)) continue;
-      seen.add(identity);
-      const p = {shape_id:shape.id,row,column,mask,model:shape.model};
-      ids.forEach(i=>placements[i].push(p));
-    }
+    const {index:indices, byCell} = boardGeometry(b);
+    const placements = byCell.map(list => list.slice());
     for (const list of placements) list.sort((a,b)=>(b.model===preferred)-(a.model===preferred) || b.model-a.model || a.shape_id.localeCompare(b.shape_id));
     let available = (1<<b.cells.length)-1;
     fixed.flatMap(pieceCells).forEach(s=>{available &= ~(1<<indices.get(`${s.row}:${s.column}`));});
@@ -142,7 +131,7 @@
     const cached = geometryCache.get(key);
     if (cached) return cached;
     const index = new Map(b.cells.map((s, i) => [`${s.row}:${s.column}`, i]));
-    const byShape = definitions.map(() => []);
+    const byCell = b.cells.map(() => []);
     for (let shapeIndex = 0; shapeIndex < definitions.length; shapeIndex++) {
       const shape = definitions[shapeIndex], seen = new Set();
       for (const cell of b.cells) for (const [dr, dc] of shape.cells) {
@@ -151,10 +140,11 @@
         const mask = ids.reduce((m, i) => m | (1 << i), 0);
         if (seen.has(mask)) continue;
         seen.add(mask);
-        byShape[shapeIndex].push({ shapeIndex, shape_id: shape.id, row, column, mask, indices: ids.slice() });
+        const placement = {shapeIndex, shape_id:shape.id, model:shape.model, row, column, mask};
+        for (const i of ids) byCell[i].push(placement);
       }
     }
-    const entry = { index, byShape };
+    const entry = { index, byCell };
     // Reference terminals are few; bound the cache defensively.
     if (geometryCache.size >= 64) geometryCache.clear();
     geometryCache.set(key, entry);
@@ -162,17 +152,12 @@
   }
   function placementsFor(terminal,shapeCounts,{fixed=[],limit=1,maxNodes=100000}={}) {
     const b=board(terminal),seed={version:1,preferred_model:0,pieces:fixed};
-    if(!b || !validate(terminal,seed).valid) throw new TypeError('Invalid terminal or fixed placements');
+    if(!b || !validateBoard(b,seed).valid) throw new TypeError('Invalid terminal or fixed placements');
     if(!Number.isInteger(limit)||limit<1||limit>64||!Number.isInteger(maxNodes)||maxNodes<1) throw new TypeError('Invalid search limits');
     const remaining=definitions.map(s=>shapeCounts[s.id]||0);
     for(const [id,n] of Object.entries(shapeCounts)) if(!byId.has(id)||!Number.isInteger(n)||n<0) throw new TypeError('Invalid shape counts');
     for(const piece of fixed) {const i=definitions.findIndex(s=>s.id===piece.shape_id);if(--remaining[i]<0) return {plans:[],complete:true,nodes:0};}
-    const geometry=boardGeometry(b),index=geometry.index;
-    const choices=b.cells.map(()=>[]);
-    for(let shapeIndex=0;shapeIndex<definitions.length;shapeIndex++) {
-      if(!remaining[shapeIndex]) continue;
-      for(const placement of geometry.byShape[shapeIndex]) placement.indices.forEach(i=>choices[i].push(placement));
-    }
+    const {index, byCell:choices} = boardGeometry(b);
     let available=(1<<b.cells.length)-1;
     fixed.flatMap(pieceCells).forEach(s=>{available &= ~(1<<index.get(`${s.row}:${s.column}`));});
     const plans=[],path=[],failed=new Set();let nodes=0,stopped=false;
@@ -203,7 +188,7 @@
   function popcount(mask){let n=0;while(mask){mask &= mask-1;n++;}return n;}
   function generateCandidates({terminal,preferredModel=preference(terminal),required=[],fixed=[],inventoryCounts,inventory,weights={},scoreItem,excludedUids=[],limit=64,maxNodes=500000,layoutsPerProfile=1,rankBy='passive_first',allowPartial=true}={}) {
     const b=board(terminal);
-    if(!b || ![0,2,3,4].includes(preferredModel) || !validate(terminal,{version:1,preferred_model:preferredModel,pieces:fixed}).valid) throw new TypeError('Invalid board, preference or fixed pieces');
+    if(!b || ![0,2,3,4].includes(preferredModel) || !validateBoard(b,{version:1,preferred_model:preferredModel,pieces:fixed}).valid) throw new TypeError('Invalid board, preference or fixed pieces');
     if(!Number.isInteger(limit)||limit<1||limit>256||!Number.isInteger(maxNodes)||maxNodes<1||!Number.isInteger(layoutsPerProfile)||layoutsPerProfile<1||layoutsPerProfile>64||!['passive_first','equipment_first','score_first','passive_strict'].includes(rankBy))throw new TypeError('Invalid candidate options');
     const minimum=definitions.map(()=>0),shapeIndex=new Map(definitions.map((s,i)=>[s.id,i]));
     if(!Array.isArray(required))throw new TypeError('Required drives must be an array');
@@ -229,19 +214,32 @@
     const empty={candidates:[],status:'infeasible',searchComplete:true,truncated:false,rankingComplete:true,nodes:0,scope:'shape_counts',rankBy};
     if(minimum.some((n,i)=>n>caps[i]))return empty;
     let nodes=0,enumerationComplete=true;const profiles=[],counts=definitions.map(()=>0);
-    function enumerate(i,area) {
+    const future = new Array(definitions.length+1).fill(0);
+    for (let i = definitions.length-1; i>=0; i--) future[i] = future[i+1]+minimum[i]*definitions[i].model;
+    // Scores within each bucket must be summed in the same order as the
+    // original prefix, then added by shape index. This preserves ties.
+    const prefixes = buckets?.map((bucket,i) => {
+      const sums = [0];
+      for (let n=0; n<caps[i]; n++) sums.push(sums[n] + itemScores.get(bucket[n].uid));
+      return sums;
+    });
+    function enumerate(i,area,preferred=0,equipmentScore=0,pieceCount=0) {
       if(++nodes>maxNodes){enumerationComplete=false;return;}
       if(i===definitions.length){
         if(!area)return;
         if(!allowPartial && area!==b.cells.length)return;
-        const shape_counts=Object.fromEntries(definitions.map((s,j)=>[s.id,counts[j]]).filter(([,n])=>n));
-        const preferred=counts.reduce((n,c,j)=>n+(definitions[j].model===preferredModel?c:0),0);
-        const equipmentScore=buckets ? counts.reduce((score,n,j)=>score+buckets[j].slice(0,n).reduce((sum,item)=>sum+itemScores.get(item.uid),0),0) : 0;
-        profiles.push({shape_counts,profileKey:profileKey(shape_counts),metrics:{filled:area,preferred,equipmentScore,pieceCount:counts.reduce((a,b)=>a+b,0)}});return;
+        const shape_counts={};
+        for (let j=0; j<counts.length; j++) if (counts[j]) shape_counts[definitions[j].id]=counts[j];
+        profiles.push({shape_counts,profileKey:profileKey(shape_counts),metrics:{filled:area,preferred,equipmentScore,pieceCount}});return;
       }
-      const future=minimum.slice(i+1).reduce((n,c,j)=>n+c*definitions[i+1+j].model,0);
-      const max=Math.min(caps[i],Math.floor((b.cells.length-area-future)/definitions[i].model));
-      for(let n=minimum[i];n<=max;n++){counts[i]=n;enumerate(i+1,area+n*definitions[i].model);if(!enumerationComplete)return;}
+      const model=definitions[i].model;
+      const max=Math.min(caps[i],Math.floor((b.cells.length-area-future[i+1])/model));
+      for(let n=minimum[i];n<=max;n++){
+        counts[i]=n;
+        enumerate(i+1,area+n*model,preferred+(model===preferredModel?n:0),
+          equipmentScore+(prefixes?prefixes[i][n]:0),pieceCount+n);
+        if(!enumerationComplete)return;
+      }
     }
     enumerate(0,0);profiles.sort((a,b)=>compareMetrics(a.metrics,b.metrics,rankBy)||a.profileKey.localeCompare(b.profileKey));
     const candidates=[];let examined=0,unresolved=false,spatialTruncated=false;

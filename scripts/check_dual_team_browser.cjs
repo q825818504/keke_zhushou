@@ -1,5 +1,3 @@
-const { chromium } = require("../desktop/node_modules/playwright");
-const { spawn } = require("node:child_process");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const { pathToFileURL } = require("node:url");
@@ -286,35 +284,11 @@ async function checkEditor(page) {
   assert.match(result.output,/心灵的破绽/);
 }
 
-(async()=>{
-  const server=spawn(path.join(root,".venv-ocr/Scripts/python.exe"),["-B","scripts/team_browser_fixture.py"],
-    {cwd:root,windowsHide:true,env:{...process.env,PYTHONIOENCODING:"utf-8"}});
-  let browser;
-  try{
-    const port=await new Promise((resolve,reject)=>{
-      let text="";
-      server.stdout.on("data",p=>{
-        text+=p;
-        const line=text.match(/^\{"port":\s*(\d+)\}/m);
-        if(line)resolve(Number(line[1]));
-      });
-      server.stderr.on("data",p=>process.stderr.write(p));
-      server.once("error",reject);
-      server.once("exit",code=>reject(Error("user fixture exited "+code)));
-    });
-    browser=await chromium.launch({channel:"chrome",headless:true});
-    const page=await browser.newPage({viewport:{width:1366,height:950}});
-    const errors=[];
-    page.on("pageerror",e=>errors.push(e.message));
-    page.setDefaultTimeout(7000);
-    await checkPublic(page,"http://127.0.0.1:"+port);
+require('./public_page.cjs').check(async({page,errors,url})=>{
+    await checkPublic(page,url);
     await checkTriples(page);
     await page.setViewportSize({width:1440,height:1000});
     await checkEditor(page);
     assert.deepEqual(errors,[]);
     console.log("Fresh user build + isolated guide editor passed: manual and default carries, 1/2/3 teams, conflicts, layouts, mechanics and persisted rotation.");
-  }finally{
-    if(browser)await browser.close();
-    server.stdin.end();
-  }
-})().catch(e=>{console.error(e);process.exitCode=1;});
+}, {fixture:"team_browser_fixture.py",width:1366,height:950,timeout:7000});

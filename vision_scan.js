@@ -1,6 +1,6 @@
 /* One collection page: native components or local screenshots, with shared account context. */
 window.KekeVision = (() => {
-  const esc=value=>String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const esc = escapeHtml;
   const methods={native:'DLL 原生读取',offline:'截图识别 / 文件夹导入',mouse:'鼠标全量扫描',new:'NEW 增量扫描',gamepad:'手柄全量扫描'};
   const nativeTones={success:'success',partial:'warning',error:'error',cancelled:'warning'};
   const nativeDomains={equipment:'装备库存',characters:'角色养成',items:'物品材料',team:'当前队伍',environment:'当前环境'};
@@ -20,9 +20,8 @@ window.KekeVision = (() => {
     return 'info';
   };
   const statusNotice=(text,tone=stateTone(text))=>`<span class="inventory-status" data-tone="${tone}" role="status" aria-live="polite" aria-atomic="true"><span class="inventory-status-icon" aria-hidden="true"></span>${esc(text)}</span>`;
-  const updateNotice=(node,text)=>{node.dataset.tone=stateTone(text);node.innerHTML='<span class="inventory-status-icon" aria-hidden="true"></span>'+esc(text);};
+  const updateNotice=(node,text)=>statusNoticeText(node,text,stateTone);
   const stateBadge=(text,tone=stateTone(text))=>`<span class="inventory-state" data-tone="${tone}"><span aria-hidden="true"></span>${esc(text)}</span>`;
-  const validUid=value=>/^\d{8,20}$/.test(value) && BigInt(value)<=18446744073709551615n;
   let status=null,nativeStatus=null,batch=null,account='默认账号',accountPinned=false,mode='native',timer=null,history=[],message='',busy=false,page=0;
   let directoryDraft=null,countDraft='',uidDraft=null,nativeUidDraft=null,selectedFiles=[],selectedFileInputs={},requestedBatch=null;
   let directoryPending='',directoryNotice=null,directoryChoices=[],componentPending='';
@@ -57,9 +56,7 @@ window.KekeVision = (() => {
   async function request(path,body){
     if(body && ['/inventory/start','/inventory/components/deploy'].includes(path) && !isRiskModeEnabled())
       throw Error('请先在读取数据中启用风险模式，再使用 DLL 读取或部署组件。');
-    const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json','X-Keke-Inventory':status?.token || nativeStatus?.token || ''},body:JSON.stringify(body)}:{cache:'no-store'});
-    let data;try{data=await response.json();}catch{throw Error('当前桌面服务未连接，请使用新版Windows用户端');}
-    if(!response.ok)throw Error(data.error || '读取服务不可用');return data;
+    return localRequest(path,body,status?.token || nativeStatus?.token,{invalid:'当前桌面服务未连接，请使用新版Windows用户端'});
   }
   const api=(path,body)=>request('/vision/'+path,body);
   async function refresh(){

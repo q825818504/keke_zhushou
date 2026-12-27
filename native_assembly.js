@@ -1,7 +1,7 @@
 /* Independent native assembly UI, sharing the existing DriveLayoutSolver engine. */
 window.KekeAssembly=(()=>{
  const planner=window.NativeAssemblyPlanner;
- const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const esc = escapeHtml;
  const shapeOf=planner.shapeOf;
  let character='',core='keep',slots=[],placementMode='auto';
  const owner=(item,info)=>item.owner?(info.characters.find(c=>c.character_id===item.owner)?.name||item.owner):'背包';

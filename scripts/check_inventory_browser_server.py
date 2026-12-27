@@ -1,5 +1,6 @@
 """Ephemeral inventory UI fixture server, never uses real player data."""
 from pathlib import Path
+import os
 import json
 import hashlib
 import sys
@@ -50,7 +51,7 @@ with tempfile.TemporaryDirectory() as tmp:
     service.select_account('默认账号')
     empty_profile=service.accounts.resolve_uid('987654321098')
     service.set_account_note(empty_profile['account'],'空账号测试')
-    server=public_server(Path(__file__).resolve().parents[1]/'build/desktop/public',0,inventory=service,vision=vision)
+    server=public_server(Path(os.environ.get('KEKE_TEST_PUBLIC_ROOT', Path(__file__).resolve().parents[1]/'build/desktop/public')),0,inventory=service,vision=vision)
     print(json.dumps({'port':server.server_port}),flush=True)
     try: server.serve_forever()
     finally: server.server_close()

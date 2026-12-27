@@ -1,20 +1,9 @@
 // Real desktop HTTP consent gate with fixture data; native reads/deployment are intercepted.
 const {chromium}=require('../desktop/node_modules/playwright');
-const {spawn}=require('node:child_process');
+const {start:fixture}=require('./public_page.cjs');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..');
-
-function fixture(){
-  const process=spawn(path.join(root,'.venv-ocr/Scripts/python.exe'),['scripts/check_inventory_browser_server.py'],{cwd:root,windowsHide:true});
-  const ready=new Promise((resolve,reject)=>{
-    let output='';
-    process.stdout.on('data',chunk=>{output+=chunk;if(output.includes('\n'))try{resolve(JSON.parse(output.split('\n')[0]).port);}catch(error){reject(error);}});
-    process.stderr.on('data',chunk=>global.process.stderr.write(chunk));
-    process.once('exit',code=>reject(Error('Fixture exited '+code)));
-  });
-  return {process,ready};
-}
 
 async function checkNativeOutcomes(page){
   const base=await (await page.request.get(new URL('/inventory/status',page.url()).href)).json();
@@ -89,8 +78,8 @@ async function checkNativeOutcomes(page){
     const page=await browser.newPage({viewport:{width:1380,height:900}}),errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     async function openServer(){
-      const server=fixture();servers.push(server);const port=await server.ready;
-      await page.goto('http://127.0.0.1:'+port);
+      const server=fixture();servers.push(server);
+      await page.goto(await server.ready);
       await page.locator('[data-user-route="vision"]').waitFor();
       if(await page.evaluate(async()=>(await(await fetch('/release/status')).json()).show)){
         await page.locator('#releaseNotesDialog').waitFor({state:'visible'});
@@ -168,6 +157,6 @@ async function checkNativeOutcomes(page){
     console.log('Native checks passed for risk controls, both read entries, deployment, read outcomes, escaped failure details, OCR access and application-session reset.');
   }finally{
     if(browser)await browser.close();
-    for(const server of servers)server.process.kill();
+    await Promise.all(servers.map(server=>server.stop()));
   }
 })().catch(error=>{console.error(error);process.exitCode=1;});

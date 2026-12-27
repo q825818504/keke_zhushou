@@ -37,7 +37,7 @@ for build, main, subs in [
 
 root = Path(__file__).resolve().parents[1]
 inventory = world.service(Path(os.environ['KEKE_ULTRA_TEST_DIR']), 'Ultra 测试')
-server = public_server(root / 'build/desktop/public', 0, inventory=inventory)
+server = public_server(Path(os.environ.get('KEKE_TEST_PUBLIC_ROOT', root / 'build/desktop/public')), 0, inventory=inventory)
 print(json.dumps({'port': server.server_port}), flush=True)
 try:
     server.serve_forever()
