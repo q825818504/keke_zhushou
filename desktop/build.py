@@ -161,6 +161,8 @@ def build(target, dist=None, layout='onefile', app_version='1.0',app_revision=0)
             raise RuntimeError("UID reader module is missing from user EXE")
         if not {"native.runtime_check","pefile"}.issubset(modules):
             raise RuntimeError("Native runtime compatibility check is missing from user EXE")
+        if not {"launch_report","startup_evidence","startup_check","support_info"}.issubset(modules):
+            raise RuntimeError("Game startup diagnostics are missing from user EXE")
         legacy_uid_modules = {
             "inventory.account_uid_reader.probe",
             "inventory.account_uid_reader.process_reader",

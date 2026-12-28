@@ -237,7 +237,7 @@
     const panel=document.createElement('dialog');
     panel.id='diagnosticsDialog';
     panel.open=true;
-    panel.innerHTML='<h2>诊断日志</h2><p>查看近期功能错误和 Windows 记录的崩溃。导出包包含日志、已选目录的组件校验结果及运行库版本，不含背包数据、截图或崩溃转储。</p>'+
+    panel.innerHTML='<h2>诊断日志</h2><p>查看近期功能错误和 Windows 记录的崩溃。确认后导出助手、游戏和电脑环境的排障摘要，不含日志正文、背包、截图或崩溃转储。</p>'+
       '<div class="diagnostics-actions"><button data-action="refresh">刷新记录</button><button data-action="export">导出诊断包</button><button data-action="close">关闭</button></div><p role="status"></p><pre></pre>';
     if (scene==='exported') panel.querySelector('[role=status]').textContent='已导出至示例目录 / 诊断包.zip';
     panel.querySelector('pre').textContent='系统崩溃记录（本地时间）\n近期未发现系统确认的崩溃\n\n功能日志\n'+

@@ -632,7 +632,7 @@ window.KekeGuideLessons = (() => {
           walk('找到诊断记录',
             step('nav', '#diagnosticsButton', '打开「诊断日志」', '遇到程序闪退或功能报错，先记下时间和当时点了什么，再到这里查看。'),
             step('logs', '#diagnosticsDialog [data-action="refresh"]', '刷新记录', '核对系统崩溃记录的本地时间，再看下面的功能日志。提示里不一定有系统级崩溃。'),
-            step('refreshed', '#diagnosticsDialog [data-action="export"]', '点「导出诊断包」', '导出的是 ZIP，包含日志、组件核验和运行库摘要。演练不会真的写文件。'),
+            step('refreshed', '#diagnosticsDialog [data-action="export"]', '点「导出诊断包」', '确认范围后导出 ZIP，包含助手错误、游戏崩溃和电脑环境摘要。演练不会真的写文件。'),
             step('exported', '#diagnosticsDialog [role="status"]', '从提示找到保存位置', '导出后根据提示找到文件。发送给别人前先自行检查内容，并附上操作步骤。')),
           point('「诊断日志」可刷新记录、导出诊断包。包里不含背包、截图或崩溃转储。',
             'nav', '#diagnosticsButton', '出错时，带着线索找原因',

@@ -66,6 +66,7 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
     native_risk = {'acknowledged': False, 'enabled': False}
     release_ready=False
     manifest = json.loads((root / "public-manifest.json").read_text(encoding="utf-8"))
+    crash_lock=threading.Lock()
     allowed = set(manifest["files"]) | {"public-manifest.json"}
     packed = set(manifest.get("gzip", [])) & allowed
     knowledge_files = {name for name in allowed if name.startswith("data/knowledge/") and name.endswith(".js")}
@@ -303,10 +304,20 @@ def public_server(root: Path, port: int, workspace=None, inventory=None, vision=
                     if not 0<=length<=4096:raise ValueError('请求太大')
                     body=json.loads(self.rfile.read(length) or '{}')
                     if path=='/diagnostics/export':
-                        manager=getattr(inventory,'components',None)
-                        file=diagnostics.export(getattr(manager,'compatibility_report',None))
-                        os.startfile(str(file.parent))
-                        self.inventory_json({'file':str(file)})
+                        if not isinstance(body,dict) or body.get('consent') is not True:
+                            self.inventory_json({'error':'请先确认诊断包的采集范围。'},400)
+                            return
+                        if not crash_lock.acquire(blocking=False):
+                            self.inventory_json({'error':'诊断包正在生成，请稍候。'},409)
+                            return
+                        try:
+                            from launch_report import integrated_export
+                            file,notice=integrated_export(getattr(inventory,'components',None),root,manifest,configuration)
+                        finally:
+                            crash_lock.release()
+                        try:os.startfile(str(file.parent))
+                        except OSError:pass
+                        self.inventory_json({'file':str(file),'notice':notice})
                     elif path=='/diagnostics/refresh':
                         diagnostics.refresh_windows_events();self.inventory_json(diagnostics.recent())
                     elif path=='/diagnostics/client-error':

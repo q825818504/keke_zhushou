@@ -88,18 +88,22 @@ window.addEventListener('DOMContentLoaded', () => {
     let dialog=document.querySelector('#diagnosticsDialog');
     if(!dialog){
       dialog=document.createElement('dialog');dialog.id='diagnosticsDialog';
-      dialog.innerHTML='<h2>诊断日志</h2><p>查看近期功能错误和 Windows 记录的崩溃。导出包包含日志、已选目录的组件校验结果及运行库版本，不含背包数据、截图或崩溃转储。</p><div class="diagnostics-actions"><button data-action="refresh">刷新记录</button><button data-action="export">导出诊断包</button><button data-action="close">关闭</button></div><p role="status"></p><pre></pre>';
+      dialog.innerHTML='<h2>诊断日志</h2><p>导出时会在本机汇总助手运行与更新记录、游戏组件和崩溃摘要、Windows 版本、CPU、显卡驱动、内存、可用空间及运行库。仅提取排障字段，不打包原始转储、日志正文、账号、背包或截图。报告不会自动上传。</p><div class="diagnostics-actions"><button data-action="refresh">刷新记录</button><button data-action="export">导出诊断包</button><button data-action="close">关闭</button></div><p role="status"></p><pre></pre>';
       document.body.append(dialog);
       dialog.addEventListener('click',async event=>{
         const action=event.target.dataset.action;if(!action)return;
         if(action==='close'){dialog.close();return;}
-        event.target.disabled=true;
+        const exporting=action==='export';
+        if(exporting && !window.confirm('确定导出诊断包？\n\n将读取助手和异环已有的日志和崩溃文件（含转储的异常与模块记录）以及上方列出的电脑环境信息。仅在本机保存筛选后的 ZIP，保留最近 5 份。请先检查内容，再决定是否分享。'))return;
+        const buttons=dialog.querySelectorAll('button:not([data-action=close])');
+        buttons.forEach(b=>b.disabled=true);
+        if(exporting)dialog.querySelector('[role=status]').textContent='正在本机收集诊断信息，请稍候…';
         try{
-          const data=await diagnosticsRequest(action);
-          if(action==='export')dialog.querySelector('[role=status]').textContent='已导出：'+data.file;
+          const data=await diagnosticsRequest(action,exporting?{consent:true}:{});
+          if(exporting)dialog.querySelector('[role=status]').textContent=(data.notice||'')+'已导出：'+data.file;
           else display(data);
         }catch(error){dialog.querySelector('[role=status]').textContent=error.message;}
-        finally{event.target.disabled=false;}
+        finally{buttons.forEach(b=>b.disabled=false);}
       });
     }
     function display(data){

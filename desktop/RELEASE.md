@@ -235,3 +235,11 @@ Windows x64 用户端 1.21，程序修订 0，配置 r36。「自动配队 2.0�
 - [管理端 1.3](https://github.com/q825818504/keke-manage/releases/tag/admin-v1.3) 支持配置觉醒门槛、预览排轴并修复页面资源加载。更新管理程序后，请保存修改，在「资料同步」拉取最新工作副本并重启。
 - 十项匿名下载、签名清单和正式程序自检通过。已验证在隔离目录由 1.20 / r35 在线升级。旧通道仍为 1.9 / r24。按规则归档并移除已停用的 1.17 安装器与 1.18 程序分块。
 - [用户更新说明](releases/user/v1.21.md)及[校验值和测试记录](releases/v1.21.md)。
+
+## v1.22 正式发行（2026-12-28）
+
+Windows x64 用户端 1.22，程序修订 0，配置 r37。原「诊断日志 → 导出诊断包」统一汇总助手、游戏崩溃与电脑环境摘要，用户确认后仅保存到本机。
+
+- [下载 1.22 联网安装器](https://gitee.com/Alime17/koko-assistant-update/releases/download/v1.22/KokoAssistantSetup-v1.22-65a6b2271c6d.exe)，SHA-256 为 `65a6b2271c6da59cf6f8def6c5cbbab1fb470f378b325b76baeaa3606548fc6f`。
+- 已验证从 1.21 / r36 在线升级及导出。旧通道保留 1.9 / r24。
+- [用户更新说明](releases/user/v1.22.md)及[校验值和测试记录](releases/v1.22.md)。
