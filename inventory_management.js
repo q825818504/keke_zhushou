@@ -210,6 +210,38 @@ window.KekeInventoryManagement = (() => {
     const mainCount=row.category==='drive' ? 2 : 1;
     return {main:main.slice(0,mainCount), inferred:Boolean(inferredMain), subs:subs.slice(0,4)};
   }
+  const ELEMENTS = ['光','暗','灵','咒','魂','相'];
+  function normalizedStatName(stat) {
+    return String(stat?.name || stat?.names?.zh_cn || stat?.property_id || stat?.id || '')
+      .normalize('NFKC').replace(/[\s·:：()（）\[\]【】]/g,'');
+  }
+  function damageElementFromStat(stat) {
+    const name = normalizedStatName(stat);
+    if (!name || !name.includes('伤害') || !/(增强|加成|提升|提高)/.test(name)) return '';
+    return ELEMENTS.find(element => new RegExp(`${element}属性(?:异能)?伤害`).test(name)) || '';
+  }
+  function damageElementForCassette(item) {
+    const direct = String(item?.element || '').normalize('NFKC');
+    const directElement = ELEMENTS.find(element => direct.includes(element));
+    if (directElement) return directElement;
+    const effects = [item?.set_effects?.two_piece, item?.source_set_effects?.two_piece,
+      item?.set_effects?.four_piece, item?.source_set_effects?.four_piece]
+      .filter(Boolean).join(' ').normalize('NFKC');
+    return ELEMENTS.find(element => new RegExp(`${element}属性(?:异能)?伤害`).test(effects)) || '';
+  }
+  function smartDiscardCandidates() {
+    if (category !== 'tape') return [];
+    const all = list?.all || currentRows();
+    return all.filter(row => {
+      if (row?.category !== 'tape' || row.is_discarded !== false) return false;
+      const set = cassetteFor(row);
+      const setElement = damageElementForCassette(set);
+      if (!setElement) return false;
+      const mainStat = statsFor(row).main[0];
+      const mainElement = damageElementFromStat(mainStat);
+      return Boolean(mainElement && mainElement !== setElement);
+    });
+  }
   function card(row) {
     const identity = row.instance_id;
     const qualityValue = row.rarity ?? row.quality ?? row.rarity_candidate;
@@ -257,8 +289,12 @@ window.KekeInventoryManagement = (() => {
     const nativeActionHint = !selectedRows.length ? '先选择装备' : !nativeSource ? '仅支持 DLL 原生库存；OCR 操作尚未接入' : !riskEnabled ? '请先在“读取数据”启用风险模式' : stateOperationBusy ? '当前有读取或装备操作正在进行' : '';
     const lockDisabled = operationDisabled || !lockKnown;
     const discardDisabled = operationDisabled || !discardKnown;
+    const smartRows = smartDiscardCandidates();
+    const smartDisabled = category !== 'tape' || !smartRows.length || !nativeSource || !riskEnabled || stateOperationBusy;
+    const smartHint = category !== 'tape' ? '智能弃置仅适用于空幕' : !smartRows.length ? '没有发现与套装属性不一致的增伤主属性空幕' : !nativeSource ? '仅支持 DLL 原生库存；OCR 操作尚未接入' : !riskEnabled ? '请先在“读取数据”启用风险模式' : stateOperationBusy ? '当前有读取或装备操作正在进行' : `将选择 ${smartRows.length} 件主属性不匹配的空幕并标记弃置`;
     const toolbar = host.querySelector('.bm-toolbar-actions');
-    const actions = `<button type="button" class="bm-action-button bm-action-lock" data-bm-action="lock" ${lockDisabled?'disabled':''} title="${esc(lockDisabled ? (!lockKnown && selectedRows.length ? '所选装备状态未知，无法安全修改' : nativeActionHint) : '修改游戏内锁定状态')}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>${lockLabel}</span></button><button type="button" class="bm-action-button bm-action-discard" data-bm-action="discard" ${discardDisabled?'disabled':''} title="${esc(discardDisabled ? (!discardKnown && selectedRows.length ? '所选装备状态未知，无法安全修改' : nativeActionHint) : '修改游戏内弃置标记')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg><span>${discardLabel}</span></button>${stateJob?.running?'<button type="button" class="bm-action-button" data-bm-action="cancel-state">停止后续操作</button>':''}`;
+    const smartAction = category === 'tape' ? `<button type="button" class="bm-action-button bm-action-smart-discard" data-bm-action="smart-discard" ${smartDisabled?'disabled':''} title="${esc(smartHint)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/><path d="m18 3 .7 1.6L20.5 5l-1.8.4L18 7l-.7-1.6-1.8-.4 1.8-.4L18 3Z"/></svg><span>智能弃置</span></button>` : '';
+    const actions = `${smartAction}<button type="button" class="bm-action-button bm-action-lock" data-bm-action="lock" ${lockDisabled?'disabled':''} title="${esc(lockDisabled ? (!lockKnown && selectedRows.length ? '所选装备状态未知，无法安全修改' : nativeActionHint) : '修改游戏内锁定状态')}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>${lockLabel}</span></button><button type="button" class="bm-action-button bm-action-discard" data-bm-action="discard" ${discardDisabled?'disabled':''} title="${esc(discardDisabled ? (!discardKnown && selectedRows.length ? '所选装备状态未知，无法安全修改' : nativeActionHint) : '修改游戏内弃置标记')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg><span>${discardLabel}</span></button>${stateJob?.running?'<button type="button" class="bm-action-button" data-bm-action="cancel-state">停止后续操作</button>':''}`;
     if (list.actions !== actions) toolbar.innerHTML = list.actions = actions;
     host.querySelector('.bm-list-controls > span').innerHTML = `显示 <b>${rows.length ? `1–${rows.length}` : '0'}</b> / ${rows.length} 件 <i>·</i> ${chosenCount} 件已选`;
     for (const row of rows) {
@@ -390,6 +426,17 @@ window.KekeInventoryManagement = (() => {
       paint();
     }
   }
+  function performSmartDiscard() {
+    const rows = smartDiscardCandidates();
+    if (!rows.length) {
+      message = '没有发现与套装属性不一致的增伤主属性空幕。';
+      paint();
+      return;
+    }
+    selected = new Set(rows.map(row => row.instance_id));
+    updateSelection();
+    performStateAction('discarded');
+  }
   function handleClick(event) {
     const kind=event.target.closest('[data-bm-kind]');
     if (kind) {
@@ -407,6 +454,7 @@ window.KekeInventoryManagement = (() => {
       if (action==='read-data') { window.showUserRoute?.('vision'); return; }
       if (action==='lock') { performStateAction('locked'); return; }
       if (action==='discard') { performStateAction('discarded'); return; }
+      if (action==='smart-discard') { performSmartDiscard(); return; }
       if (action==='cancel-state') { request('/inventory/equipment/state-cancel',{}).then(result=>{status={...status,state_action_job:result};message=result.message;paint();}).catch(error=>{message=error.message;paint();}); return; }
     }
     const itemCard=event.target.closest('[data-bm-card]');
